@@ -28,5 +28,8 @@ describe('worker entry', () => {
     expect((await call(`${www}/api/unknown`)).status).toBe(404);
     expect(await (await call(`${www}/api/metadata/hk4e.json`)).text()).toBe('asset:/metadata/hk4e.json');
     expect((await call(`${www}/api/metadata/../secret`)).status).toBe(404);
+    expect(await (await call(`${www}/api/google/status`)).json()).toEqual({ enabled: false, connected: false });
+    expect((await call(`${www}/api/google/token`)).status).toBe(405);
+    expect((await call(`${www}/api/google/login`)).status).toBe(503);
   });
 });

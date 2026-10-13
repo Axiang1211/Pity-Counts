@@ -107,8 +107,74 @@ function saveStatus(patch: Partial<DriveStatus> | null): void {
   }
 }
 
+// --- Server-side connection ---------------------------------------------------------------
+// When the Worker has GOOGLE_CLIENT_SECRET, connecting goes through /api/google/login once; the
+// Worker keeps the (encrypted) refresh token in an HttpOnly cookie and hands out short-lived
+// access tokens on request, so later visits need no sign-in at all. Without the secret, the
+// browser-only Google Identity Services popup below is used instead.
+
+export interface ServerStatus {
+  enabled: boolean;
+  connected: boolean;
+}
+
+export class NotConnectedError extends Error {
+  constructor() {
+    super('google-not-connected');
+    this.name = 'NotConnectedError';
+  }
+}
+
+let serverStatusPromise: Promise<ServerStatus> | undefined;
+
+export function serverStatus(refresh = false): Promise<ServerStatus> {
+  if (refresh || !serverStatusPromise) {
+    serverStatusPromise = fetch('/api/google/status', { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<ServerStatus>) : { enabled: false, connected: false }))
+      .catch(() => ({ enabled: false, connected: false }));
+  }
+  return serverStatusPromise;
+}
+
+/** Has this device connected Google Drive (server cookie, or the popup flow's local flag)? */
+export async function isConnected(): Promise<boolean> {
+  const s = await serverStatus();
+  return s.enabled ? s.connected : driveStatus().connected;
+}
+
+/** Can we get an access token right now without showing anything to the user? */
+export async function canConnectSilently(): Promise<boolean> {
+  if (hasValidToken()) return true;
+  const s = await serverStatus();
+  return s.enabled && s.connected;
+}
+
+/** Full-page trip to Google's consent screen; comes back to /settings (optionally resuming an action). */
+export function connectWithGoogle(next?: 'backup' | 'restore'): void {
+  const back = `/settings${next ? `?drive=${next}` : ''}`;
+  location.assign(`/api/google/login?return=${encodeURIComponent(back)}`);
+}
+
+async function serverAccessToken(): Promise<string> {
+  const res = await fetch('/api/google/token', { method: 'POST' });
+  if (res.status === 401) {
+    serverStatusPromise = Promise.resolve({ enabled: true, connected: false });
+    throw new NotConnectedError();
+  }
+  if (!res.ok) throw new Error(`google-token-${res.status}`);
+  const body = (await res.json()) as { access_token: string; expires_in: number };
+  cachedToken = { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
+  saveStatus({ connected: true });
+  return body.access_token;
+}
+
 export async function getAccessToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  const server = await serverStatus();
+  if (server.enabled) {
+    if (!server.connected) throw new NotConnectedError();
+    return serverAccessToken();
+  }
   const clientId = googleClientId();
   if (!clientId) throw new Error('google-not-configured');
   const oauth2 = await loadGis();
@@ -133,12 +199,18 @@ export function hasValidToken(): boolean {
   return !!cachedToken && cachedToken.expiresAt > Date.now() + 60_000;
 }
 
-/** Forget the connection on this device and revoke the token if we still hold one. */
+/** Forget the connection on this device and revoke Google's authorization. */
 export async function signOut(): Promise<void> {
   saveStatus(null);
-  if (!cachedToken) return;
-  const token = cachedToken.value;
+  const token = cachedToken?.value;
   cachedToken = undefined;
+  const server = await serverStatus();
+  if (server.enabled) {
+    await fetch('/api/google/disconnect', { method: 'POST' }).catch(() => undefined);
+    serverStatusPromise = Promise.resolve({ enabled: true, connected: false });
+    return;
+  }
+  if (!token) return;
   const oauth2 = await loadGis().catch(() => undefined);
   oauth2?.revoke(token);
 }

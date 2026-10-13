@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
-import { backupJson, cloudSnapshot, driveStatus, DRIVE_CHANGED, hasValidToken } from '../core/drive';
+import { backupJson, canConnectSilently, cloudSnapshot, DRIVE_CHANGED, isConnected, NotConnectedError } from '../core/drive';
 import { compareSnapshots, localSnapshot, type Comparison, type Side, type Snapshot } from '../core/sync';
 import { formatBytes, formatDate, formatNumber, formatPercent, t, useLocale } from '../i18n';
 import { useStore } from '../state/store';
@@ -19,15 +19,16 @@ function Badge({ side, winner, yes, no }: { side: Side; winner: Side | 'same' | 
 }
 
 /**
- * Local vs Google Drive comparison. Runs by itself whenever this visit already holds a Google
- * token (and again after imports, fetches and backups); otherwise one click starts it, because
- * browsers only open the Google sign-in window from a user gesture.
+ * Local vs Google Drive comparison. With the server-side connection it runs by itself on every
+ * visit (and again after imports, fetches and backups). In the popup fallback it runs once this
+ * visit holds a token; before that, one click starts it, because browsers only open Google's
+ * sign-in window from a user gesture.
  */
 export function DriveSync() {
   useLocale();
   const accounts = useStore((s) => s.accounts);
   const [state, setState] = useState<State>({ kind: 'idle' });
-  const connected = !!config.googleClientId && driveStatus().connected;
+  const [connected, setConnected] = useState(false);
   const signature = accounts.map((a) => `${a.key}:${a.updatedAt}:${a.records.length}`).join('|');
 
   const run = async () => {
@@ -37,12 +38,20 @@ export function DriveSync() {
       const local = localSnapshot(accounts, backupJson(accounts));
       setState({ kind: 'done', cmp: compareSnapshots(local, cloud) });
     } catch (err) {
+      if (err instanceof NotConnectedError) return setConnected(false);
       setState(isCancel(err) ? { kind: 'idle' } : { kind: 'error', msg: (err as Error).message });
     }
   };
 
   useEffect(() => {
-    if (connected && hasValidToken()) void run();
+    if (config.googleClientId) void isConnected().then(setConnected);
+  }, []);
+
+  useEffect(() => {
+    if (connected)
+      void canConnectSilently().then((ok) => {
+        if (ok) void run();
+      });
   }, [connected, signature]);
 
   useEffect(() => {

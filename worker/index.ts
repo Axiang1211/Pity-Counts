@@ -2,6 +2,11 @@ import type { Env } from '../functions/_lib/env';
 import { error } from '../functions/_lib/env';
 import { onRequest as redirectMiddleware } from '../functions/_middleware';
 import { onRequest as gachaLogOther, onRequestPost as gachaLogPost } from '../functions/api/gacha-log';
+import { onRequestGet as googleCallback } from '../functions/api/google/callback';
+import { onRequestPost as googleDisconnect } from '../functions/api/google/disconnect';
+import { onRequestGet as googleLogin } from '../functions/api/google/login';
+import { onRequestGet as googleStatus } from '../functions/api/google/status';
+import { onRequestPost as googleToken } from '../functions/api/google/token';
 import { onRequestGet as metadataGet } from '../functions/api/metadata/[[path]]';
 import { onRequestGet as statsGet, onRequestPost as statsPost } from '../functions/api/stats';
 
@@ -36,6 +41,17 @@ function route(request: Request): { handler: Handler; params?: Record<string, st
     if (request.method === 'GET' || request.method === 'HEAD') return { handler: statsGet };
     if (request.method === 'POST') return { handler: statsPost };
     return error(405, 'method-not-allowed');
+  }
+  const google: Record<string, [string, Handler]> = {
+    '/api/google/login': ['GET', googleLogin],
+    '/api/google/callback': ['GET', googleCallback],
+    '/api/google/status': ['GET', googleStatus],
+    '/api/google/token': ['POST', googleToken],
+    '/api/google/disconnect': ['POST', googleDisconnect],
+  };
+  if (pathname in google) {
+    const [method, handler] = google[pathname]!;
+    return request.method === method ? { handler } : error(405, 'method-not-allowed');
   }
   if (pathname.startsWith('/api/metadata/')) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'method-not-allowed');

@@ -4,6 +4,12 @@ export interface Env {
   METADATA?: KVNamespace;
   /** Optional; when unset a random pepper is generated and stored in D1. */
   STATS_PEPPER?: string;
+  /**
+   * Google OAuth client secret (Worker secret). Enables the server-side Google connection that
+   * keeps an encrypted refresh token in an HttpOnly cookie; without it the site falls back to
+   * the browser-only popup flow.
+   */
+  GOOGLE_CLIENT_SECRET?: string;
   /** Optional comma-separated extra origins allowed to call /api/*. */
   ALLOWED_ORIGINS?: string;
 }

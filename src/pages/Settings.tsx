@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
 import { DecryptError } from '../core/crypto';
-import { downloadBackup, driveStatus, signOut, uploadBackup } from '../core/drive';
+import { connectWithGoogle, downloadBackup, driveStatus, isConnected, NotConnectedError, signOut, uploadBackup } from '../core/drive';
 import { lastUpdate } from '../core/staleness';
 import { formatDate, formatNumber, LOCALES, setLocale, t, useLocale } from '../i18n';
 import { DriveSync } from '../components/DriveSync';
@@ -21,10 +21,32 @@ export function SettingsPage() {
   const game = useStore((s) => s.game);
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
   const [drive, setDrive] = useState(driveStatus);
+  const [connected, setConnected] = useState(false);
+  const refreshDrive = () => {
+    setDrive(driveStatus());
+    void isConnected().then(setConnected);
+  };
 
   useEffect(() => {
     if (config.statsEnabled) void ensureGlobalStats(game);
   }, [game]);
+
+  // Coming back from Google's consent screen: report the result and resume the action.
+  useEffect(() => {
+    refreshDrive();
+    const params = new URLSearchParams(location.search);
+    const result = params.get('google');
+    const next = params.get('drive');
+    if (!result && !next) return;
+    history.replaceState(null, '', location.pathname);
+    if (result === 'denied') toast('info', t('drive.denied'));
+    else if (result === 'error') toast('error', t('drive.connectError'), 8000);
+    else if (result === 'connected') {
+      if (next === 'backup') void backup();
+      else if (next === 'restore') void restore();
+      else toast('success', t('drive.connectedToast'));
+    }
+  }, []);
 
   const backup = async () => {
     setBusy('up');
@@ -36,11 +58,12 @@ export function SettingsPage() {
       const info = await uploadBackup(getState().accounts);
       toast('success', t('drive.uploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
     } catch (err) {
+      if (err instanceof NotConnectedError) return connectWithGoogle('backup');
       if (isCancel(err)) return;
       toast('error', err instanceof DecryptError ? t('drive.wrongPass') : t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
-      setDrive(driveStatus());
+      refreshDrive();
     }
   };
 
@@ -52,17 +75,18 @@ export function SettingsPage() {
       const added = await applyBackup(payload.accounts);
       toast('success', t('drive.restored', { n: added, date: formatDate(payload.createdAt) }));
     } catch (err) {
+      if (err instanceof NotConnectedError) return connectWithGoogle('restore');
       if (isCancel(err)) return;
       toast('error', err instanceof DecryptError ? t('drive.wrongPass') : t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
-      setDrive(driveStatus());
+      refreshDrive();
     }
   };
 
   const disconnect = async () => {
     await signOut();
-    setDrive(driveStatus());
+    refreshDrive();
     toast('info', t('drive.signedOut'));
   };
 
@@ -84,7 +108,7 @@ export function SettingsPage() {
       <section class="card" aria-labelledby="drive-title">
         <h2 id="drive-title" class="card-title">{t('drive.title')}</h2>
         <p>{t('drive.body')}</p>
-        {config.googleClientId && drive.connected && (
+        {config.googleClientId && connected && (
           <p class="chip chip-accent drive-status">
             {t('drive.connected')}
             {drive.lastBackup && ` · ${t('drive.lastBackup', { date: formatDate(Date.parse(drive.lastBackup)) })}`}
@@ -98,7 +122,7 @@ export function SettingsPage() {
             <button type="button" class="button" disabled={!!busy} onClick={restore}>
               {busy === 'down' ? t('common.working') : t('drive.restore')}
             </button>
-            {drive.connected && (
+            {connected && (
               <button type="button" class="link-button" onClick={disconnect}>
                 {t('drive.signOut')}
               </button>

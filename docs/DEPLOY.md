@@ -68,10 +68,18 @@ GitHub 存放庫 → **Settings → Actions → General → Workflow permissions
 
 ### B. Google 雲端硬碟備份（已啟用）
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → 建立專案 → 啟用 **Google Drive API**。
-2. OAuth 同意畫面（Google Auth Platform）：選「外部」；品牌頁的首頁填 `https://www.pitycounts.app.dreamsworld.top`、隱私權政策填 `https://www.pitycounts.app.dreamsworld.top/privacy`、服務條款填 `https://www.pitycounts.app.dreamsworld.top/terms`、授權網域填 `dreamsworld.top`；資料存取加入 `.../auth/drive.appdata`；最後發布為「正式版」。
-3. 憑證 → OAuth 用戶端 ID → 選「網頁應用程式」→ 已授權的 JavaScript 來源填 `https://www.pitycounts.app.dreamsworld.top`。
-4. 把用戶端 ID 填進 `src/config.ts` 的 `GOOGLE_CLIENT_ID`（用戶端 ID 是公開資訊，可以放在程式碼中）並推送；或在 Worker → **設定 → 建置 → 變數和密碼** 新增 `VITE_GOOGLE_CLIENT_ID` 後重新部署。
+用戶端 ID 已寫在 `src/config.ts` 與 `functions/_lib/site.ts`。要讓「每次開啟網站自動比對、不必再登入」生效，還需要兩步：
+
+1. **Google Cloud Console → Google Auth Platform → 用戶端（Clients）→ pitycounts**：
+   在「已授權的重新導向 URI」新增 `https://www.pitycounts.app.dreamsworld.top/api/google/callback` → 儲存。
+2. 在同一頁複製 **用戶端密碼（Client secret）**，到 Cloudflare：Worker `pity-counts` → **設定 → 變數和密碼 → 新增**，
+   類型選 **密鑰（Secret）**，名稱 `GOOGLE_CLIENT_SECRET`，值貼上用戶端密碼 → 部署。
+   （密碼只存在 Cloudflare，不要放進程式碼或傳給任何人。）
+
+完成後，使用者第一次按「備份到雲端」會前往 Google 授權頁，回到網站後自動完成備份；之後每次開啟網站都會自動比對，不必再登入。
+長期授權憑證（refresh token）以 AES-256-GCM 加密後存放在使用者瀏覽器的 HttpOnly Cookie 中，只有伺服器能解密，伺服器不寫入任何資料庫。
+
+未設定 `GOOGLE_CLIENT_SECRET` 時，網站會自動改用瀏覽器彈出視窗登入（每次造訪需點一次「立即比對」）。
 
 ### C. 其他建置變數（設定 → 建置 → 變數和密碼，改完需重新部署）
 

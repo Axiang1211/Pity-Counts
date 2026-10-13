@@ -3,7 +3,7 @@ import { t, useLocale } from '../i18n';
 
 const GOOGLE_POLICY = 'https://developers.google.com/terms/api-services-user-data-policy';
 const GOOGLE_PERMISSIONS = 'https://myaccount.google.com/permissions';
-export const PRIVACY_UPDATED = '2026-10-13';
+export const PRIVACY_UPDATED = '2026-10-14';
 
 const SECTIONS: { key: string; items: number }[] = [
   { key: 'collect', items: 3 },
