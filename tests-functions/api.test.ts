@@ -143,6 +143,12 @@ describe('www redirect middleware', () => {
     expect((await run('https://pitycounts.app.dreamsworld.top/api/gacha-log', 'POST')).status).toBe(308);
   });
 
+  it('upgrades plain http on the www host', async () => {
+    const res = await run('http://www.pitycounts.app.dreamsworld.top/privacy?a=1');
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://www.pitycounts.app.dreamsworld.top/privacy?a=1');
+  });
+
   it('leaves www, previews and localhost alone', async () => {
     for (const u of ['https://www.pitycounts.app.dreamsworld.top/', 'https://abc.pity-counts.pages.dev/', 'http://127.0.0.1:8788/']) {
       expect(await (await run(u)).text()).toBe('page');

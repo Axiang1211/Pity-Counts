@@ -1,4 +1,7 @@
+import { href } from '../components/router';
 import { t, useLocale } from '../i18n';
+
+const FEATURES = 6;
 
 export function AboutPage() {
   useLocale();
@@ -7,13 +10,19 @@ export function AboutPage() {
       <h1>{t('about.title')}</h1>
       <p>{t('about.intro')}</p>
 
-      <h2>{t('about.privacyTitle')}</h2>
+      <h2>{t('about.featuresTitle')}</h2>
       <ul>
-        <li>{t('about.privacy.1')}</li>
-        <li>{t('about.privacy.2')}</li>
-        <li>{t('about.privacy.3')}</li>
-        <li>{t('about.privacy.4')}</li>
+        {Array.from({ length: FEATURES }, (_, i) => (
+          <li key={i}>{t(`about.features.${i + 1}`)}</li>
+        ))}
       </ul>
+
+      <h2>{t('about.privacyTitle')}</h2>
+      <p>
+        {t('about.privacyBody')} <a href={href('privacy')}>{t('nav.privacy')}</a>
+        {' · '}
+        <a href={href('terms')}>{t('nav.terms')}</a>
+      </p>
 
       <h2>{t('about.creditsTitle')}</h2>
       <ul>

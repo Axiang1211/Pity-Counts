@@ -5,6 +5,8 @@ import { useRoute } from './components/router';
 import { Toasts } from './components/Toasts';
 import { t, useLocale } from './i18n';
 import { AboutPage } from './pages/About';
+import { PrivacyPage } from './pages/Privacy';
+import { TermsPage } from './pages/Terms';
 import { Dashboard } from './pages/Dashboard';
 import { GuidePage } from './pages/Guide';
 import { ImportPage } from './pages/Import';
@@ -37,6 +39,8 @@ export function App() {
         {route === 'guide' && <GuidePage />}
         {route === 'settings' && <SettingsPage />}
         {route === 'about' && <AboutPage />}
+        {route === 'privacy' && <PrivacyPage />}
+        {route === 'terms' && <TermsPage />}
       </main>
       <Footer />
       <Toasts />

@@ -8,9 +8,11 @@ export function Footer() {
       <p class="footer-links">
         <a href={href('about')}>{t('nav.about')}</a>
         <span aria-hidden="true">·</span>
-        <a href={href('guide')}>{t('nav.guide')}</a>
+        <a href={href('privacy')}>{t('nav.privacy')}</a>
         <span aria-hidden="true">·</span>
-        <span>{t('footer.privacy')}</span>
+        <a href={href('terms')}>{t('nav.terms')}</a>
+        <span aria-hidden="true">·</span>
+        <a href={href('guide')}>{t('nav.guide')}</a>
       </p>
     </footer>
   );
