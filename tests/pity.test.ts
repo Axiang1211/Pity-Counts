@@ -77,3 +77,17 @@ describe('ids & highlights', () => {
     expect(hl.filter((h) => h.type === 'early-gold')).toHaveLength(2);
   });
 });
+
+describe('item icons', () => {
+  it('only serves Fandom thumbnails', () => {
+    const meta = testMeta('hk4e', {
+      items: {
+        a: { r: 5, t: 'character', n: { en: 'A' }, i: 'https://static.wikia.nocookie.net/gensin-impact/images/a.png' },
+        b: { r: 5, t: 'character', n: { en: 'B' }, i: 'javascript:alert(1)' },
+      },
+    });
+    expect(meta.iconUrl('a')).toMatch(/^https:\/\/static\.wikia\.nocookie\.net\//);
+    expect(meta.iconUrl('b')).toBeUndefined();
+    expect(meta.iconUrl('')).toBeUndefined();
+  });
+});

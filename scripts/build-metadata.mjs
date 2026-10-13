@@ -8,6 +8,10 @@
  *   node scripts/build-metadata.mjs path/to/GachaMetadata.json
  *   METADATA_SOURCE_URL=https://… node scripts/build-metadata.mjs
  *
+ * Item icons: thumbnail URLs are resolved from the Fandom wikis (Genshin / Star Rail / ZZZ) by
+ * file-name convention and confirmed through the MediaWiki API; unresolved items keep no icon and
+ * the UI shows a placeholder. Set SKIP_ICONS=1 to skip (previous URLs are kept either way).
+ *
  * Then `npm run metadata:publish` pushes the files to Cloudflare KV — no site redeploy needed.
  */
 import { createHash } from 'node:crypto';
@@ -67,6 +71,72 @@ function convert(business) {
   return { game, items, banners };
 }
 
+// --- Fandom icons --------------------------------------------------------------------------
+const WIKI = { hk4e: 'genshin-impact', hkrpg: 'honkai-star-rail', nap: 'zenless-zone-zero' };
+const ICON_FILE = {
+  hk4e: { character: (n) => `${n} Icon.png`, weapon: (n) => `Weapon ${n}.png` },
+  hkrpg: { character: (n) => `Character ${n} Icon.png`, weapon: (n) => `Light Cone ${n} Icon.png` },
+  nap: { character: (n) => `Agent ${n} Icon.png`, weapon: (n) => `W-Engine ${n} Icon.png`, bangboo: (n) => `Bangboo ${n} Icon.png` },
+};
+const ICON_WIDTH = 128;
+
+async function readPrevious(game) {
+  try {
+    return JSON.parse(await readFile(join(OUT, `${game}.json`), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ask the wiki which of these File: titles exist; returns title → 128px thumbnail URL. */
+async function lookupIcons(game, titles) {
+  const found = new Map();
+  for (let i = 0; i < titles.length; i += 50) {
+    const batch = titles.slice(i, i + 50);
+    const url = new URL(`https://${WIKI[game]}.fandom.com/api.php`);
+    url.search = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      prop: 'imageinfo',
+      iiprop: 'url',
+      iiurlwidth: String(ICON_WIDTH),
+      titles: batch.map((t) => `File:${t}`).join('|'),
+    }).toString();
+    const res = await fetch(url, { headers: { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' } });
+    if (!res.ok) throw new Error(`${WIKI[game]}: HTTP ${res.status}`);
+    const body = await res.json();
+    const norm = new Map((body.query?.normalized ?? []).map((n) => [n.to, n.from]));
+    for (const page of Object.values(body.query?.pages ?? {})) {
+      const info = page.imageinfo?.[0];
+      if (!info) continue;
+      const requested = (norm.get(page.title) ?? page.title).replace(/^File:/, '');
+      found.set(requested, info.thumburl ?? info.url);
+    }
+  }
+  return found;
+}
+
+async function attachIcons(game, items) {
+  const previous = (await readPrevious(game))?.items ?? {};
+  for (const [id, item] of Object.entries(items)) if (previous[id]?.i) item.i = previous[id].i;
+  if (process.env.SKIP_ICONS) return;
+  const wanted = new Map(); // file title → item ids
+  for (const [id, item] of Object.entries(items)) {
+    const make = ICON_FILE[game][item.t];
+    const name = item.n.en;
+    if (!make || !name || item.i) continue;
+    const title = make(name.replace(/[[\]{}|#<>]/g, ''));
+    wanted.set(title, [...(wanted.get(title) ?? []), id]);
+  }
+  if (!wanted.size) return;
+  try {
+    const found = await lookupIcons(game, [...wanted.keys()]);
+    for (const [title, url] of found) for (const id of wanted.get(title) ?? []) items[id].i = url;
+  } catch (err) {
+    console.warn(`  icons: ${err.message} (keeping previous URLs)`);
+  }
+}
+
 const stable = (value) => JSON.stringify(value);
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
@@ -79,13 +149,15 @@ const manifest = { schema: 1, updatedAt, games: {} };
 for (const business of source) {
   if (!(business.Id in BUSINESS)) continue;
   const { game, items, banners } = convert(business);
+  await attachIcons(game, items);
+  const withIcon = Object.values(items).filter((x) => x.i).length;
   // `updatedAt` is excluded from the hash so unchanged data keeps the same cache key.
   const body = { schema: 1, game, items, banners };
   const h = hash(stable(body));
   const file = `${game}.json`;
   await writeFile(join(OUT, file), stable({ ...body, updatedAt }) + '\n');
   manifest.games[game] = { file, hash: h, updatedAt };
-  console.log(`${file}: ${Object.keys(items).length} items, ${banners.length} banners, hash ${h}`);
+  console.log(`${file}: ${Object.keys(items).length} items (${withIcon} with icons), ${banners.length} banners, hash ${h}`);
 }
 await writeFile(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log('Wrote public/metadata/manifest.json');
