@@ -10,7 +10,7 @@ pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld
 瀏覽器（Preact SPA，~40 KB gzip）
  ├─ IndexedDB ……………… 抽卡紀錄（唯一的正本，只在使用者裝置）
  ├─ localStorage ………… 偏好設定、元數據快取（依 hash 版本化）
- ├─ Google Drive API …… 加密備份（drive.appdata，瀏覽器直連，不經本站）
+ ├─ Google Drive API …… 一鍵備份（drive.appdata，瀏覽器直連，不經本站）
  └─ fetch /api/* ─────▶ Cloudflare Worker（worker/index.ts → functions/）
                           ├─ POST /api/gacha-log     → HoYoverse getGachaLog（固定白名單，不記錄）
                           ├─ GET  /api/metadata/:file → KV「METADATA」→ 靜態 /metadata/ 備援
@@ -31,7 +31,7 @@ pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld
 | `uigf.ts` | UIGF v4 / v3 / SRGF 匯入、合併去重、匯出（自動以元數據補 `item_id`）。 |
 | `staleness.ts` | 距上次更新天數、6 個月遺失倒數、AuthKey 24 小時有效期。 |
 | `highlights.ts` | 雙黃、10 抽內出金等高光時刻（未來 Discord 推播用）。 |
-| `crypto.ts` / `drive.ts` | PBKDF2 + AES-GCM 加密；Google Identity Services token 模式 + Drive REST。 |
+| `drive.ts` / `crypto.ts` | Google Identity Services token 模式 + Drive REST 一鍵備份／還原；`crypto.ts` 只用來還原早期版本的密碼加密備份。 |
 | `stats.ts` | 產生匿名貢獻資料、讀取全站統計、計算站內百分位。 |
 | `share.ts` | Canvas 繪製 1080×1920 分享圖、Web Share API／下載。 |
 | `providers.ts` | 遊戲切換列的資料來源清單（含預留的 Dreamsworld 農場，內部代號 `dcplay`）。 |

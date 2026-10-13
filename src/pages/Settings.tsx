@@ -6,7 +6,11 @@ import { lastUpdate } from '../core/staleness';
 import { formatDate, formatNumber, LOCALES, setLocale, t, useLocale } from '../i18n';
 import { applyBackup, ensureGlobalStats, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
 
-const MIN_PASSPHRASE = 8;
+/** The user closed the Google popup or a prompt: not an error worth a toast. */
+function isCancel(err: unknown): boolean {
+  const e = err as Error;
+  return e?.name === 'AbortError' || /popup_closed|popup_failed_to_open|access_denied/.test(e?.message ?? '');
+}
 
 export function SettingsPage() {
   const locale = useLocale();
@@ -14,9 +18,7 @@ export function SettingsPage() {
   const statsOptIn = useStore((s) => s.statsOptIn);
   const statsAvailable = useStore((s) => s.statsAvailable);
   const game = useStore((s) => s.game);
-  const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
-  const passOk = passphrase.length >= MIN_PASSPHRASE;
 
   useEffect(() => {
     if (config.statsEnabled) void ensureGlobalStats(game);
@@ -25,10 +27,10 @@ export function SettingsPage() {
   const backup = async () => {
     setBusy('up');
     try {
-      const info = await uploadBackup(accounts, passphrase);
+      const info = await uploadBackup(accounts);
       toast('success', t('drive.uploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
     } catch (err) {
-      toast('error', t('drive.error', { msg: (err as Error).message }), 8000);
+      if (!isCancel(err)) toast('error', t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
     }
@@ -37,11 +39,12 @@ export function SettingsPage() {
   const restore = async () => {
     setBusy('down');
     try {
-      const payload = await downloadBackup(passphrase);
+      const payload = await downloadBackup(() => prompt(t('drive.legacyPrompt')));
       if (!payload) return toast('info', t('drive.none'));
       const added = await applyBackup(payload.accounts);
       toast('success', t('drive.restored', { n: added, date: formatDate(payload.createdAt) }));
     } catch (err) {
+      if (isCancel(err)) return;
       toast('error', err instanceof DecryptError ? t('drive.wrongPass') : t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
@@ -67,29 +70,16 @@ export function SettingsPage() {
         <h2 id="drive-title" class="card-title">{t('drive.title')}</h2>
         <p>{t('drive.body')}</p>
         {config.googleClientId ? (
-          <div class="stack">
-            <label class="field">
-              <span>{t('drive.passphrase')}</span>
-              <input
-                type="password"
-                autocomplete="new-password"
-                value={passphrase}
-                minLength={MIN_PASSPHRASE}
-                onInput={(e) => setPassphrase((e.target as HTMLInputElement).value)}
-              />
-              <span class="muted small">{t('drive.passHint', { n: MIN_PASSPHRASE })}</span>
-            </label>
-            <div class="button-row">
-              <button type="button" class="button button-primary" disabled={!passOk || !!busy || !accounts.length} onClick={backup}>
-                {busy === 'up' ? t('common.working') : t('drive.backup')}
-              </button>
-              <button type="button" class="button" disabled={!passOk || !!busy} onClick={restore}>
-                {busy === 'down' ? t('common.working') : t('drive.restore')}
-              </button>
-              <button type="button" class="link-button" onClick={() => void signOut().then(() => toast('info', t('drive.signedOut')))}>
-                {t('drive.signOut')}
-              </button>
-            </div>
+          <div class="button-row">
+            <button type="button" class="button button-primary" disabled={!!busy || !accounts.length} onClick={backup}>
+              {busy === 'up' ? t('common.working') : t('drive.backup')}
+            </button>
+            <button type="button" class="button" disabled={!!busy} onClick={restore}>
+              {busy === 'down' ? t('common.working') : t('drive.restore')}
+            </button>
+            <button type="button" class="link-button" onClick={() => void signOut().then(() => toast('info', t('drive.signedOut')))}>
+              {t('drive.signOut')}
+            </button>
           </div>
         ) : (
           <p class="notice small">{t('drive.notConfigured')}</p>

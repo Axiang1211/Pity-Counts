@@ -1,12 +1,14 @@
 import { config } from '../config';
-import { decryptJson, encryptJson, type EncryptedEnvelope } from './crypto';
+import { decryptJson, type EncryptedEnvelope } from './crypto';
 import type { Account } from './types';
 import { APP_VERSION } from './uigf';
 
 /**
- * Google Drive backup, entirely client-side (Google Identity Services token model).
- * Uses the `drive.appdata` scope: the app can only see its own hidden folder in the player's
- * Drive — not their other files — and our servers never receive the token or the data.
+ * Google Drive backup, entirely client-side (Google Identity Services token model): one click,
+ * sign in with Google, done. Uses the `drive.appdata` scope — the app can only see its own
+ * hidden folder in the player's Drive, not their other files — and our servers never receive
+ * the token or the data. Backups are plain JSON; early versions wrapped them in a
+ * passphrase-encrypted envelope, which restore still accepts.
  */
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
@@ -121,11 +123,10 @@ function sanitise(accounts: Account[]): Account[] {
   return accounts.map(({ savedUrl: _drop, ...rest }) => rest);
 }
 
-export async function uploadBackup(accounts: Account[], passphrase: string): Promise<BackupInfo> {
+export async function uploadBackup(accounts: Account[]): Promise<BackupInfo> {
   const token = await getAccessToken();
   const payload: BackupPayload = { app: 'pity-counts', version: APP_VERSION, createdAt: Date.now(), accounts: sanitise(accounts) };
-  const envelope = await encryptJson(payload, passphrase);
-  const body = JSON.stringify(envelope);
+  const body = JSON.stringify(payload);
   const existing = await findBackup(token);
   if (existing) {
     const res = await driveFetch(token, `${UPLOAD}/files/${existing.id}?uploadType=media&fields=id,modifiedTime,size`, {
@@ -148,13 +149,27 @@ export async function uploadBackup(accounts: Account[], passphrase: string): Pro
   return (await res.json()) as BackupInfo;
 }
 
-export async function downloadBackup(passphrase: string): Promise<BackupPayload | undefined> {
+function isEnvelope(value: unknown): value is EncryptedEnvelope {
+  return !!value && typeof value === 'object' && (value as EncryptedEnvelope).alg === 'AES-GCM';
+}
+
+/**
+ * @param askLegacyPassphrase only called for a backup made by an early version that was
+ *   passphrase-encrypted; return null to cancel (rejects with an AbortError).
+ */
+export async function downloadBackup(
+  askLegacyPassphrase: () => string | null,
+): Promise<BackupPayload | undefined> {
   const token = await getAccessToken();
   const info = await findBackup(token);
   if (!info) return undefined;
   const res = await driveFetch(token, `${API}/files/${info.id}?alt=media`);
-  const envelope = (await res.json()) as EncryptedEnvelope;
-  const payload = await decryptJson<BackupPayload>(envelope, passphrase);
+  let payload = (await res.json()) as BackupPayload | EncryptedEnvelope;
+  if (isEnvelope(payload)) {
+    const passphrase = askLegacyPassphrase();
+    if (passphrase === null) throw new DOMException('cancelled', 'AbortError');
+    payload = await decryptJson<BackupPayload>(payload, passphrase);
+  }
   if (payload.app !== 'pity-counts' || !Array.isArray(payload.accounts)) throw new Error('backup-invalid');
   return payload;
 }

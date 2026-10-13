@@ -23,7 +23,7 @@
 | 出金平均抽數與成本 | ✅ 平均出金、每個 UP 花費（對照模型期望值） | `src/core/pity.ts`、`probability.ts` |
 | 歐非評級與分佈圖 | ✅ 機率模型百分位（Stouffer 合併）、全站比較、出金直方圖 | `src/core/probability.ts`、`components/PityHistogram.tsx` |
 | 遊戲主題配色、RWD、一鍵分享圖 | ✅ 1080×1920 限動尺寸，支援系統分享面板 | `src/styles.css`、`src/core/share.ts` |
-| Google Drive 加密備份 | ✅ 瀏覽器端 AES-256-GCM，`drive.appdata` 範圍 | `src/core/drive.ts`、`crypto.ts` |
+| Google Drive 備份 | ✅ 一鍵登入 Google 即備份，`drive.appdata` 範圍（僅本站隱藏資料夾） | `src/core/drive.ts` |
 | D1 匿名統計 | ✅ 自願參與、只上傳彙總數字、UID 雜湊再 HMAC；資料表與金鑰自動建立 | `functions/api/stats.ts` |
 | 非 www 自動跳轉 www | ✅ 301（POST 用 308），保留路徑與參數 | `functions/_middleware.ts`、`worker/index.ts` |
 | i18n（zh-TW / zh-CN / en） | ✅ 自動偵測＋手動切換，測試確保三語 key 一致 | `src/i18n/` |
@@ -35,7 +35,7 @@
 
 - 抽卡紀錄只存在使用者瀏覽器的 IndexedDB；伺服器不保存任何紀錄。
 - 官方 API 不允許跨網域呼叫，因此 `/api/gacha-log` 以**固定白名單網址**原樣轉發單頁請求，不記錄、不快取（`no-store`），並拒絕非本站來源。
-- 雲端備份在瀏覽器以使用者密碼（PBKDF2 31 萬次）衍生金鑰加密後，才上傳到使用者自己的 Google Drive 隱藏應用資料夾；AuthKey 連結不會被備份。
+- 雲端備份由瀏覽器直接上傳到使用者自己的 Google Drive 隱藏應用資料夾（`drive.appdata`），不經過本站伺服器；AuthKey 連結不會被備份。
 - 匿名統計需手動開啟，只含各卡池抽數、出金抽數直方圖、小保底勝負數。
 
 ## 開發

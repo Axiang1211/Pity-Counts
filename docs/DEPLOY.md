@@ -66,7 +66,7 @@ GitHub 存放庫 → **Settings → Actions → General → Workflow permissions
 
 資料表與加密用的金鑰（pepper）會在第一次使用時自動建立。
 
-### B. Google 雲端硬碟加密備份
+### B. Google 雲端硬碟備份（已啟用）
 
 1. [Google Cloud Console](https://console.cloud.google.com/) → 建立專案 → 啟用 **Google Drive API**。
 2. OAuth 同意畫面（Google Auth Platform）：選「外部」；品牌頁的首頁填 `https://www.pitycounts.app.dreamsworld.top`、隱私權政策填 `https://www.pitycounts.app.dreamsworld.top/privacy`、服務條款填 `https://www.pitycounts.app.dreamsworld.top/terms`、授權網域填 `dreamsworld.top`；資料存取加入 `.../auth/drive.appdata`；最後發布為「正式版」。
