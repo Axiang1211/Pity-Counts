@@ -3,6 +3,7 @@ import type { MetadataIndex } from '../core/metadata';
 import type { PoolAnalysis } from '../core/pity';
 import { expectedPullsPerFeatured } from '../core/probability';
 import { formatNumber, formatPercent, metaLang, t, useLocale } from '../i18n';
+import { ItemIcon } from './ItemIcon';
 
 const COLLAPSED_COUNT = 8;
 
@@ -90,7 +91,10 @@ export function PoolCard({ pool, meta }: { pool: PoolAnalysis; meta: MetadataInd
             const tag = f.featured === false ? 'lost' : f.featured ? (f.guaranteed ? 'guaranteed' : 'won') : 'na';
             return (
               <li key={f.record.id} class={`five-item five-${tag}`} title={`${f.record.time}`}>
-                <span class="five-name">{meta.displayName(f.record, lang)}</span>
+                <span class="five-name">
+                  <ItemIcon record={f.record} meta={meta} name={meta.displayName(f.record, lang)} size={26} />
+                  <span>{meta.displayName(f.record, lang)}</span>
+                </span>
                 <span class="five-bar" aria-hidden="true">
                   <span style={{ width: `${Math.min(100, (f.pity / rule.hardPity) * 100)}%` }} />
                 </span>

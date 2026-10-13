@@ -598,15 +598,47 @@ textarea {
 }
 .five-item {
   display: grid;
-  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 2.2em auto;
+  grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 2.2em auto;
   align-items: center;
   gap: 8px;
   font-size: 0.9rem;
 }
 .five-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.five-name span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.item-icon {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+  vertical-align: middle;
+}
+.item-icon.r5 {
+  background: linear-gradient(135deg, #f7c56a, #b9772a);
+}
+.item-icon.r4 {
+  background: linear-gradient(135deg, #b79cf3, #6f52c4);
+}
+.item-icon-fallback {
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.highlight-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .five-bar {
   height: 8px;
@@ -1034,4 +1066,14 @@ details summary {
 .excel-confirm input,
 .excel-confirm select {
   max-width: 320px;
+}
+.credits-table th,
+.credits-table td {
+  text-align: left;
+  white-space: normal;
+}
+.credits-table th {
+  font-weight: 600;
+  color: var(--text);
+  width: 40%;
 }

@@ -11,6 +11,8 @@ export interface MetaItem {
   r: 3 | 4 | 5;
   t: ItemKind;
   n: Partial<Record<MetaLang, string>>;
+  /** Icon thumbnail (Fandom wiki, 128px). Must be loaded without a Referer header. */
+  i?: string;
 }
 
 export interface MetaBanner {
@@ -93,6 +95,11 @@ export class MetadataIndex {
   /** Genshin's API historically omits item_id; UIGF v4 requires it, so look it up by name. */
   itemIdByName(name: string): string | undefined {
     return this.nameIndex.get(name);
+  }
+
+  iconUrl(itemId: string): string | undefined {
+    const url = itemId ? this.items[itemId]?.i : undefined;
+    return url && url.startsWith('https://static.wikia.nocookie.net/') ? url : undefined;
   }
 
   displayName(record: Pick<GachaRecord, 'itemId' | 'name'>, lang: MetaLang): string {

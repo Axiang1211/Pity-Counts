@@ -4,6 +4,22 @@ import { t, useLocale } from '../i18n';
 
 const FEATURES = 6;
 
+/** 感謝名單 — every outside source the site relies on. */
+const CREDITS: { key: string; links: { label: string; href: string }[] }[] = [
+  { key: 'data', links: [{ label: 'lgou2w/HoYo.Gacha', href: 'https://github.com/lgou2w/HoYo.Gacha' }] },
+  {
+    key: 'icons',
+    links: [
+      { label: 'Genshin Impact Wiki', href: 'https://genshin-impact.fandom.com/wiki/Genshin_Impact_Wiki' },
+      { label: 'Honkai: Star Rail Wiki', href: 'https://honkai-star-rail.fandom.com/wiki/Honkai:_Star_Rail_Wiki' },
+      { label: 'Zenless Zone Zero Wiki', href: 'https://zenless-zone-zero.fandom.com/wiki/Zenless_Zone_Zero_Wiki' },
+    ],
+  },
+  { key: 'format', links: [{ label: 'UIGF-org', href: 'https://uigf.org' }] },
+  { key: 'paimon', links: [{ label: 'Paimon.moe', href: 'https://paimon.moe' }] },
+  { key: 'mascot', links: [{ label: 'Dreamsworld', href: 'https://dreamsworld.top' }] },
+];
+
 export function AboutPage() {
   useLocale();
   return (
@@ -27,20 +43,27 @@ export function AboutPage() {
       </p>
 
       <h2>{t('about.creditsTitle')}</h2>
-      <ul>
-        <li>
-          <a href="https://uigf.org" target="_blank" rel="noopener">
-            UIGF-org
-          </a>{' '}
-          — {t('about.credits.uigf')}
-        </li>
-        <li>
-          <a href="https://github.com/lgou2w/HoYo.Gacha" target="_blank" rel="noopener">
-            lgou2w/HoYo.Gacha
-          </a>{' '}
-          — {t('about.credits.hoyogacha')}
-        </li>
-      </ul>
+      <div class="table-wrap">
+        <table class="data-table credits-table">
+          <tbody>
+            {CREDITS.map((c) => (
+              <tr key={c.key}>
+                <th scope="row">{t(`about.credits.${c.key}`)}</th>
+                <td>
+                  {c.links.map((l, i) => (
+                    <span key={l.href}>
+                      {i > 0 && '、'}
+                      <a href={l.href} target="_blank" rel="noopener">
+                        {l.label}
+                      </a>
+                    </span>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <h2>{t('about.disclaimerTitle')}</h2>
       <p>{t('about.disclaimer')}</p>
