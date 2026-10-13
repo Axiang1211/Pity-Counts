@@ -25,6 +25,15 @@
   --share-from: #1b2240;
   --share-to: #3a4a74;
   --share-accent: #e8c26a;
+
+  /* Rarity colors for charts (validated: lightness band, CVD separation, normal-vision floor) */
+  --r3: #2f9fcf;
+  --r4: #9b47b8;
+  --r5: #b8820e;
+  /* Pity number tints (text, paired with the number itself) */
+  --pity-good: #1e8a4c;
+  --pity-mid: #9a7b00;
+  --pity-high: #c2410c;
 }
 :root[data-game="hkrpg"] {
   --accent: #5254d6;
@@ -60,6 +69,12 @@
     --accent: #e8c26a;
     --accent-soft: #3a3020;
     --accent-ink: #1a1405;
+    --r3: #2e9ec4;
+    --r4: #b9529f;
+    --r5: #c08a20;
+    --pity-good: #6fdc8c;
+    --pity-mid: #e8d36a;
+    --pity-high: #ff9b5c;
   }
   :root:not([data-theme="light"])[data-game="hkrpg"] {
     --accent: #a3a4ff;
@@ -569,50 +584,89 @@ textarea {
   flex-wrap: wrap;
   font-size: 0.9rem;
 }
-.pool-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 8px;
+.link-small {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.pool-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
   margin: 0 0 12px;
 }
-.pool-stats div {
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
+.pool-table th,
+.pool-table td {
+  text-align: right;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
 }
-.pool-stats dt {
-  font-size: 0.78rem;
+.pool-table th:first-child {
+  text-align: left;
+}
+.pool-table thead th {
   color: var(--muted);
+  font-weight: 600;
 }
-.pool-stats dd {
-  margin: 0;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.pool-table .row-r5 th,
+.pool-table .row-r4 th {
+  font-weight: 800;
 }
-.five-list {
+.pool-table .row-r5 th {
+  color: var(--r5);
+}
+.pool-table .row-r4 th {
+  color: var(--r4);
+}
+.pool-table .row-sub th {
+  font-weight: 400;
+  color: var(--muted);
+  padding-left: 12px;
+}
+.five-chips {
   list-style: none;
   padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 6px;
-}
-.five-item {
-  display: grid;
-  grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 2.2em auto;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.9rem;
-}
-.five-name {
+  margin: 0 0 8px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.five-chip {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.85rem;
 }
-.five-name span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.five-chip b {
+  min-width: 1.9em;
+  text-align: center;
+  border-radius: 999px;
+  padding: 0 6px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+/* Lost 50/50 chips are dashed and dimmed so the outcome never depends on colour alone. */
+.chip-lost {
+  border-style: dashed;
+  color: var(--muted);
+}
+.chip-won,
+.chip-guaranteed {
+  border-color: var(--r5);
+}
+.pity-good {
+  color: var(--pity-good);
+}
+.pity-mid {
+  color: var(--pity-mid);
+}
+.pity-high {
+  color: var(--pity-high);
 }
 .item-icon {
   flex: none;
@@ -639,26 +693,6 @@ textarea {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-}
-.five-bar {
-  height: 8px;
-  background: var(--surface-2);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.five-bar span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 0 4px 4px 0;
-}
-.five-lost .five-bar span {
-  background: var(--muted);
-}
-.five-pity {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
 
 /* ---------- Luck ---------- */
@@ -772,6 +806,236 @@ details summary {
 .legend-tick {
   border-top: 2px dashed var(--text);
   height: 0;
+}
+
+.chart-legend {
+  display: inline-flex;
+  gap: 12px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: baseline;
+}
+.swatch.r5 {
+  background: var(--r5);
+}
+.swatch.r4 {
+  background: var(--r4);
+}
+.swatch.r3 {
+  background: var(--r3);
+}
+
+/* ---------- Banner history ---------- */
+.back-link {
+  display: inline-block;
+  margin-bottom: 4px;
+}
+.history-title {
+  margin: 0;
+}
+.history-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.donut {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.donut svg {
+  flex: none;
+}
+.donut-total {
+  fill: var(--text);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.donut-caption {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.donut-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.donut-legend li {
+  display: grid;
+  grid-template-columns: 12px 2em 3.5em auto;
+  align-items: center;
+  gap: 6px;
+}
+.donut-legend b {
+  text-align: right;
+}
+.pity-bars-card {
+  --pb-track: 150px;
+  --pb-icon: 34px;
+}
+.pity-bars-scroll {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+.pity-bars {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: min-content;
+}
+.pb-col {
+  flex: none;
+  width: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.pb-track {
+  box-sizing: content-box;
+  height: var(--pb-track);
+  padding-top: 16px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.pb-num {
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.pb-bar {
+  width: 18px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--r5);
+}
+.pb-lost .pb-bar {
+  background: transparent;
+  border: 2px dashed var(--muted);
+  border-bottom: 0;
+}
+.pb-lost .pb-num {
+  color: var(--muted);
+}
+.pb-soft {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--muted);
+  pointer-events: none;
+  z-index: 0;
+}
+.pb-soft span {
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  transform: translateY(-100%);
+  font-size: 0.7rem;
+  color: var(--muted);
+  background: var(--surface);
+  padding: 0 4px;
+  z-index: 1;
+}
+.pb-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.pb-key-won {
+  background: var(--r5);
+}
+.pb-key-lost {
+  border: 2px dashed var(--muted);
+}
+.history-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.history-toolbar .card-title {
+  margin: 0;
+}
+.history-toolbar .segmented {
+  margin: 0;
+}
+.history-table td {
+  vertical-align: middle;
+}
+.history-table .cell-time {
+  text-align: left;
+  color: var(--muted);
+}
+.history-table th:first-child .link-button {
+  color: var(--muted);
+  font-weight: 600;
+}
+.history-table .cell-name {
+  text-align: left;
+}
+.history-table th:nth-child(2) {
+  text-align: left;
+}
+.name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-table .row-r5 {
+  background: color-mix(in srgb, var(--r5) 14%, transparent);
+}
+.history-table .row-r4 {
+  background: color-mix(in srgb, var(--r4) 10%, transparent);
+}
+.history-table .row-r5 .cell-name,
+.history-table .row-r5 .rank-stars {
+  font-weight: 800;
+}
+.history-table .row-r4 .cell-name {
+  font-weight: 600;
+}
+.banner-icons {
+  display: inline-flex;
+  gap: 2px;
+}
+.history-more {
+  justify-content: center;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .history-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- Tables ---------- */

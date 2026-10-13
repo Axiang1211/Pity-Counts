@@ -112,13 +112,8 @@ export class MetadataIndex {
    * Returns `undefined` when the banner schedule doesn't cover the pull (metadata outdated).
    */
   isFeatured(record: GachaRecord, timezone: number): boolean | undefined {
-    // Genshin's two concurrent character banners (301 / 400) share one pity pool, and
-    // spreadsheet exports (paimon.moe) merge them; a lost 50/50 always yields a standard
-    // character, which is never featured on either, so checking both is safe.
-    const types =
-      this.game === 'hk4e' && (record.gachaType === '301' || record.gachaType === '400') ? ['301', '400'] : [record.gachaType];
-    const list = types.flatMap((g) => this.banners.get(g) ?? []);
-    if (!list?.length) return undefined;
+    const list = this.candidateBanners(record);
+    if (!list.length) return undefined;
     const at = recordEpoch(record.time, timezone);
     const key = record.rank === 5 ? 'up5' : 'up4';
     const exact = list.filter((b) => at >= b.start && at <= b.end);
@@ -134,6 +129,27 @@ export class MetadataIndex {
       return featuredKnown ? false : undefined;
     }
     return undefined;
+  }
+
+  /**
+   * Banners that were running when this pull was made (both Genshin character banners when
+   * they ran together). Falls back to banners within the edge tolerance.
+   */
+  bannersAt(record: GachaRecord, timezone: number): MetaBanner[] {
+    const list = this.candidateBanners(record);
+    const at = recordEpoch(record.time, timezone);
+    const exact = list.filter((b) => at >= b.start && at <= b.end);
+    if (exact.length) return exact;
+    return list.filter((b) => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS);
+  }
+
+  private candidateBanners(record: GachaRecord): ParsedBanner[] {
+    // Genshin's two concurrent character banners (301 / 400) share one pity pool, and
+    // spreadsheet exports (paimon.moe) merge them; a lost 50/50 always yields a standard
+    // character, which is never featured on either, so checking both is safe.
+    const types =
+      this.game === 'hk4e' && (record.gachaType === '301' || record.gachaType === '400') ? ['301', '400'] : [record.gachaType];
+    return types.flatMap((g) => this.banners.get(g) ?? []);
   }
 }
 

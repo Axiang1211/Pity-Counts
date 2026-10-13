@@ -12,6 +12,7 @@ import { ShareDialog } from '../components/ShareDialog';
 import { SiteStats } from '../components/SiteStats';
 import { StalenessBanner } from '../components/StalenessBanner';
 import { config } from '../config';
+import { PULL_COST } from '../core/games';
 import { findHighlights } from '../core/highlights';
 import { analyseAccount } from '../core/pity';
 import { evaluateLuck } from '../core/probability';
@@ -93,6 +94,9 @@ export function Dashboard() {
         <div class="stat-tile">
           <span class="stat-label">{t('summary.totalPulls')}</span>
           <span class="stat-value">{formatNumber(analysis.totalPulls)}</span>
+          <span class="muted small">
+            {t('summary.spent', { n: formatNumber(analysis.totalPulls * PULL_COST), currency: t(`currency.${game}`) })}
+          </span>
         </div>
         <div class="stat-tile">
           <span class="stat-label">{t('summary.fiveStars')}</span>
@@ -117,7 +121,7 @@ export function Dashboard() {
         <h2 id="pools-title" class="section-title">{t('dashboard.pools')}</h2>
         <div class="pool-grid">
           {analysis.pools.map((p) => (
-            <PoolCard key={p.rule.id} pool={p} meta={meta} />
+            <PoolCard key={p.rule.id} pool={p} meta={meta} game={game} />
           ))}
         </div>
       </section>

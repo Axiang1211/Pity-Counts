@@ -1,5 +1,8 @@
 import type { MetadataIndex } from './metadata';
-import type { Account, GachaRecord, PoolRule } from './types';
+import type { Account, GachaRecord, ItemKind, PoolRule } from './types';
+
+/** Result of a 5★/4★ against the banner's rate-up. 'none' = not tracked (standard banners, 3★). */
+export type PullOutcome = 'won' | 'lost' | 'guaranteed' | 'unknown' | 'none';
 
 export interface FiveStarPull {
   record: GachaRecord;
@@ -9,6 +12,31 @@ export interface FiveStarPull {
   featured?: boolean;
   /** This 5★ came while a guarantee was active (previous 5★ was off-banner). */
   guaranteed: boolean;
+}
+
+/** One row of the banner history table. */
+export interface HistoryRow {
+  record: GachaRecord;
+  /** 1-based position of the pull within this pool. */
+  roll: number;
+  /** Pulls spent on this item at its rarity (5★ since last 5★, 4★ since last 4★+); 1 for 3★. */
+  pity: number;
+  kind: ItemKind | 'unknown';
+  outcome: PullOutcome;
+}
+
+export interface KindStats {
+  count: number;
+  avgPity: number | null;
+}
+
+/** Rate-up bookkeeping for one rarity. */
+export interface RarityStats extends KindStats {
+  characters: KindStats;
+  weapons: KindStats;
+  wins: number;
+  losses: number;
+  guaranteedHits: number;
 }
 
 export interface PoolAnalysis {
@@ -32,11 +60,81 @@ export interface PoolAnalysis {
   guaranteeNext: boolean | null;
   /** Consecutive non-guaranteed 50/50 losses (Genshin's "Capturing Radiance" builds on this). */
   lossStreak: number;
+  five: RarityStats;
+  four: RarityStats;
+  /** Every pull, oldest first. */
+  history: HistoryRow[];
   firstTime?: string;
   lastTime?: string;
 }
 
-/** Records must be sorted ascending by id — see {@link sortRecords}. */
+/** Item category from metadata, falling back to the record's own (localised) item_type. */
+export function itemKind(record: GachaRecord, meta: MetadataIndex | undefined): ItemKind | 'unknown' {
+  const fromMeta = record.itemId ? meta?.item(record.itemId)?.t : undefined;
+  if (fromMeta) return fromMeta;
+  const type = record.itemType.toLowerCase();
+  if (/character|角色|代理人|agent/.test(type)) return 'character';
+  if (/bangboo|邦布/.test(type)) return 'bangboo';
+  if (type) return 'weapon';
+  return 'unknown';
+}
+
+/** Tracks one rarity's rate-up results and the "next one is guaranteed" state. */
+class RateUpTracker {
+  wins = 0;
+  losses = 0;
+  guaranteedHits = 0;
+  lossStreak = 0;
+  // null = unknowable until the next resolved pull (metadata gap).
+  guarantee: boolean | null;
+
+  constructor(readonly tracked: boolean) {
+    this.guarantee = tracked ? false : null;
+  }
+
+  record(featured: boolean | undefined): PullOutcome {
+    if (!this.tracked) return 'none';
+    const wasGuaranteed = this.guarantee === true;
+    if (featured === undefined) {
+      this.guarantee = null;
+      return 'unknown';
+    }
+    if (wasGuaranteed) {
+      this.guaranteedHits += 1;
+      this.guarantee = false;
+      return 'guaranteed';
+    }
+    if (featured) {
+      this.wins += 1;
+      this.lossStreak = 0;
+      this.guarantee = false;
+      return 'won';
+    }
+    this.losses += 1;
+    this.lossStreak += 1;
+    this.guarantee = true;
+    return 'lost';
+  }
+}
+
+function mean(values: number[]): number | null {
+  return values.length ? values.reduce((s, v) => s + v, 0) / values.length : null;
+}
+
+function rarityStats(rows: HistoryRow[], tracker: RateUpTracker): RarityStats {
+  const of = (k: ItemKind) => rows.filter((r) => r.kind === k).map((r) => r.pity);
+  return {
+    count: rows.length,
+    avgPity: mean(rows.map((r) => r.pity)),
+    characters: { count: of('character').length, avgPity: mean(of('character')) },
+    weapons: { count: of('weapon').length, avgPity: mean(of('weapon')) },
+    wins: tracker.wins,
+    losses: tracker.losses,
+    guaranteedHits: tracker.guaranteedHits,
+  };
+}
+
+/** Records must be in chronological order — see {@link sortRecords}. */
 export function analysePool(
   rule: PoolRule,
   records: GachaRecord[],
@@ -45,68 +143,54 @@ export function analysePool(
 ): PoolAnalysis {
   const own = records.filter((r) => rule.gachaTypes.includes(r.gachaType));
   const tracked = rule.featuredRate !== undefined;
+  const t5 = new RateUpTracker(tracked);
+  const t4 = new RateUpTracker(tracked);
   const fiveStars: FiveStarPull[] = [];
+  const history: HistoryRow[] = [];
   let pity = 0;
   let pity4 = 0;
-  let fourStarCount = 0;
-  let wins = 0;
-  let losses = 0;
-  let guaranteedHits = 0;
-  let lossStreak = 0;
-  // null until we know: a gap in metadata makes the guarantee state unknowable from then on
-  // until the next featured/non-featured 5★ resolves it.
-  let guarantee: boolean | null = tracked ? false : null;
 
-  for (const r of own) {
+  own.forEach((r, i) => {
     pity += 1;
     pity4 += 1;
-    if (r.rank === 4) {
-      fourStarCount += 1;
+    const kind = itemKind(r, meta);
+    if (r.rank === 5) {
+      const featured = tracked ? meta?.isFeatured(r, timezone) : undefined;
+      const guaranteed = t5.guarantee === true;
+      const outcome = t5.record(featured);
+      fiveStars.push({ record: r, pity, featured, guaranteed });
+      history.push({ record: r, roll: i + 1, pity, kind, outcome });
+      pity = 0;
       pity4 = 0;
-    }
-    if (r.rank !== 5) continue;
-    pity4 = 0;
-    const featured = tracked ? meta?.isFeatured(r, timezone) : undefined;
-    const wasGuaranteed = guarantee === true;
-    fiveStars.push({ record: r, pity, featured, guaranteed: wasGuaranteed });
-    pity = 0;
-    if (!tracked) continue;
-    if (featured === undefined) {
-      guarantee = null;
-      continue;
-    }
-    if (wasGuaranteed) {
-      guaranteedHits += 1;
-      guarantee = false;
-      continue;
-    }
-    if (featured) {
-      wins += 1;
-      lossStreak = 0;
-      guarantee = false;
+    } else if (r.rank === 4) {
+      const featured = tracked ? meta?.isFeatured(r, timezone) : undefined;
+      history.push({ record: r, roll: i + 1, pity: pity4, kind, outcome: t4.record(featured) });
+      pity4 = 0;
     } else {
-      losses += 1;
-      lossStreak += 1;
-      guarantee = true;
+      history.push({ record: r, roll: i + 1, pity: 1, kind, outcome: 'none' });
     }
-  }
+  });
 
   const completed = fiveStars.length;
   const featuredCount = fiveStars.filter((f) => f.featured).length;
+  const fourRows = history.filter((h) => h.record.rank === 4);
   return {
     rule,
     total: own.length,
     pity,
     pity4,
     fiveStars,
-    fourStarCount,
+    fourStarCount: fourRows.length,
     avgPity: completed ? fiveStars.reduce((s, f) => s + f.pity, 0) / completed : null,
     pullsPerFeatured: tracked && featuredCount ? (own.length - pity) / featuredCount : null,
-    wins,
-    losses,
-    guaranteedHits,
-    guaranteeNext: guarantee,
-    lossStreak,
+    wins: t5.wins,
+    losses: t5.losses,
+    guaranteedHits: t5.guaranteedHits,
+    guaranteeNext: t5.guarantee,
+    lossStreak: t5.lossStreak,
+    five: rarityStats(history.filter((h) => h.record.rank === 5), t5),
+    four: rarityStats(fourRows, t4),
+    history,
     firstTime: own[0]?.time,
     lastTime: own.at(-1)?.time,
   };

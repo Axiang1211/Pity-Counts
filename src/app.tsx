@@ -9,6 +9,7 @@ import { PrivacyPage } from './pages/Privacy';
 import { TermsPage } from './pages/Terms';
 import { Dashboard } from './pages/Dashboard';
 import { GuidePage } from './pages/Guide';
+import { HistoryPage } from './pages/History';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
 import { useStore } from './state/store';
@@ -41,6 +42,7 @@ export function App() {
         {route === 'about' && <AboutPage />}
         {route === 'privacy' && <PrivacyPage />}
         {route === 'terms' && <TermsPage />}
+        {route === 'history' && <HistoryPage key={location.pathname} />}
       </main>
       <Footer />
       <Toasts />

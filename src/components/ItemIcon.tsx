@@ -19,13 +19,14 @@ export function ItemIcon({ record, meta, name, size = 28 }: { record: Pick<Gacha
   return (
     <img
       class={`item-icon r${record.rank}`}
+      // Must be applied before src, or the first request may still carry a Referer.
+      referrerpolicy="no-referrer"
       src={url}
       width={size}
       height={size}
       alt=""
       loading="lazy"
       decoding="async"
-      referrerpolicy="no-referrer"
       onError={() => setFailed(true)}
     />
   );
