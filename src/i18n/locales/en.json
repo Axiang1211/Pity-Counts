@@ -226,6 +226,8 @@
   "sync.anomalySize": "It is only {pct} of the other side's size.",
   "sync.anomalyAdvice": "This usually happens on an empty or freshly cleared browser. Backup and restore both merge the two sides and never delete records, but please check before continuing.",
   "sync.mergeNote": "Backup and restore both merge the two sides first; no record is ever deleted.",
+  "sync.details": "Show comparison details",
+  "sync.goSettings": "Back up / restore",
   "stats.title": "Anonymous statistics",
   "stats.optIn": "Contribute to site-wide anonymous statistics",
   "stats.body": "When on, each refresh uploads only per-banner pull totals, the distribution of pulls per 5★ and your 50/50 tally — no UID, item names or timestamps. It powers the site-wide 5★ rate charts.",

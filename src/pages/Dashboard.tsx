@@ -85,7 +85,7 @@ export function Dashboard() {
         </div>
       </div>
       <StalenessBanner account={account} />
-      <DriveSync />
+      <DriveSync quiet />
       {metaStale && <p class="notice small">{t('dashboard.metaStale')}</p>}
 
       <section class="summary-grid" aria-label={t('summary.label')}>

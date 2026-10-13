@@ -921,3 +921,8 @@ details summary {
   color: var(--success);
   font-weight: 600;
 }
+.sync-details summary {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 4px 0 8px;
+}

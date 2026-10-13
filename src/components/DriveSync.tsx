@@ -3,6 +3,7 @@ import { config } from '../config';
 import { backupJson, canConnectSilently, cloudSnapshot, DRIVE_CHANGED, isConnected, NotConnectedError } from '../core/drive';
 import { compareSnapshots, localSnapshot, type Comparison, type Side, type Snapshot } from '../core/sync';
 import { formatBytes, formatDate, formatNumber, formatPercent, t, useLocale } from '../i18n';
+import { href } from './router';
 import { useStore } from '../state/store';
 
 type State = { kind: 'idle' } | { kind: 'checking' } | { kind: 'done'; cmp: Comparison } | { kind: 'error'; msg: string };
@@ -24,7 +25,11 @@ function Badge({ side, winner, yes, no }: { side: Side; winner: Side | 'same' | 
  * visit holds a token; before that, one click starts it, because browsers only open Google's
  * sign-in window from a user gesture.
  */
-export function DriveSync() {
+/**
+ * @param quiet dashboard mode: render nothing unless there is something to act on (a side is
+ *   newer, an anomaly, no backup yet, an error). Settings shows it in full.
+ */
+export function DriveSync({ quiet = false }: { quiet?: boolean }) {
   useLocale();
   const accounts = useStore((s) => s.accounts);
   const [state, setState] = useState<State>({ kind: 'idle' });
@@ -61,6 +66,10 @@ export function DriveSync() {
   }, [signature]);
 
   if (!connected) return null;
+  if (quiet) {
+    if (state.kind === 'idle' || state.kind === 'checking') return null;
+    if (state.kind === 'done' && state.cmp.cloud && state.cmp.inSync) return null;
+  }
 
   return (
     <section class="card drive-sync" aria-labelledby="sync-title" aria-busy={state.kind === 'checking'}>
@@ -82,14 +91,25 @@ export function DriveSync() {
           </button>
         </div>
       )}
-      {state.kind === 'done' && <Result cmp={state.cmp} onRecheck={run} />}
+      {state.kind === 'done' && <Result cmp={state.cmp} onRecheck={run} quiet={quiet} />}
     </section>
   );
 }
 
-function Result({ cmp, onRecheck }: { cmp: Comparison; onRecheck: () => void }) {
+function Result({ cmp, onRecheck, quiet }: { cmp: Comparison; onRecheck: () => void; quiet: boolean }) {
   const { local, cloud } = cmp;
-  if (!cloud) return <p class="notice">{t('sync.noCloud')}</p>;
+  const goSettings = quiet && (
+    <a class="button button-small" href={href('settings')}>
+      {t('sync.goSettings')}
+    </a>
+  );
+  if (!cloud)
+    return (
+      <div class="sync-prompt">
+        <p class="notice">{t('sync.noCloud')}</p>
+        {goSettings}
+      </div>
+    );
   const cell = (s: Snapshot, side: Side) => ({
     date: s.updatedAt ? formatDate(s.updatedAt) : '—',
     size: formatBytes(s.bytes),
@@ -99,9 +119,57 @@ function Result({ cmp, onRecheck }: { cmp: Comparison; onRecheck: () => void }) 
   });
   const cols = [cell(local, 'local'), cell(cloud, 'cloud')];
   const a = cmp.anomaly;
+  const table = (
+    <div class="table-wrap">
+      <table class="data-table sync-table">
+        <thead>
+          <tr>
+            <th scope="col" />
+            {cols.map((c) => (
+              <th key={c.side} scope="col">
+                {t(`sync.${c.side}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">{t('sync.updated')}</th>
+            {cols.map((c) => (
+              <td key={c.side}>
+                {c.date} <Badge side={c.side} winner={cmp.newer} yes={t('sync.newer')} no={t('sync.older')} />
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">{t('sync.size')}</th>
+            {cols.map((c) => (
+              <td key={c.side}>
+                {c.size} <Badge side={c.side} winner={cmp.larger} yes={t('sync.larger')} no={t('sync.smaller')} />
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">{t('sync.records')}</th>
+            {cols.map((c) => (
+              <td key={c.side}>{c.records}</td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">{t('sync.accounts')}</th>
+            {cols.map((c) => (
+              <td key={c.side}>{c.accounts}</td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+  const advice = cmp.newer === 'local' ? t('sync.localNewer') : cmp.newer === 'cloud' ? t('sync.cloudNewer') : t('sync.differs');
+
   return (
     <>
-      {a && (
+      {a ? (
         <div class="staleness staleness-danger sync-anomaly" role="alert">
           <strong>{t('sync.anomalyTitle', { side: t(`sync.${a.side}`) })}</strong>
           <span>
@@ -110,56 +178,23 @@ function Result({ cmp, onRecheck }: { cmp: Comparison; onRecheck: () => void }) 
               : t('sync.anomalySize', { pct: formatPercent(a.sizeRatio, 0) })}
           </span>
           <span>{t('sync.anomalyAdvice')}</span>
+          {goSettings}
+        </div>
+      ) : cmp.inSync ? (
+        <p class="sync-ok">{t('sync.inSync')}</p>
+      ) : (
+        <div class="sync-prompt">
+          <p class="notice small">{advice}</p>
+          {goSettings}
         </div>
       )}
-      <div class="table-wrap">
-        <table class="data-table sync-table">
-          <thead>
-            <tr>
-              <th scope="col" />
-              {cols.map((c) => (
-                <th key={c.side} scope="col">
-                  {t(`sync.${c.side}`)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">{t('sync.updated')}</th>
-              {cols.map((c) => (
-                <td key={c.side}>
-                  {c.date} <Badge side={c.side} winner={cmp.newer} yes={t('sync.newer')} no={t('sync.older')} />
-                </td>
-              ))}
-            </tr>
-            <tr>
-              <th scope="row">{t('sync.size')}</th>
-              {cols.map((c) => (
-                <td key={c.side}>
-                  {c.size} <Badge side={c.side} winner={cmp.larger} yes={t('sync.larger')} no={t('sync.smaller')} />
-                </td>
-              ))}
-            </tr>
-            <tr>
-              <th scope="row">{t('sync.records')}</th>
-              {cols.map((c) => (
-                <td key={c.side}>{c.records}</td>
-              ))}
-            </tr>
-            <tr>
-              <th scope="row">{t('sync.accounts')}</th>
-              {cols.map((c) => (
-                <td key={c.side}>{c.accounts}</td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {!a && (
-        <p class={cmp.inSync ? 'sync-ok' : 'notice small'}>
-          {cmp.inSync ? t('sync.inSync') : cmp.newer === 'local' ? t('sync.localNewer') : cmp.newer === 'cloud' ? t('sync.cloudNewer') : t('sync.differs')}
-        </p>
+      {cmp.inSync ? (
+        <details class="sync-details">
+          <summary>{t('sync.details')}</summary>
+          {table}
+        </details>
+      ) : (
+        table
       )}
       <p class="muted small">
         {t('sync.mergeNote')}{' '}
