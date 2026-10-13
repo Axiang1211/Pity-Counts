@@ -24,6 +24,8 @@ export interface AppState {
   metas: Partial<Record<GameId, MetadataIndex>>;
   globalStats: Partial<Record<GameId, GlobalStats | null>>;
   statsOptIn: boolean;
+  /** Whether the backend has anonymous statistics enabled (D1 bound). Unknown until first check. */
+  statsAvailable?: boolean;
   toasts: Toast[];
 }
 
@@ -130,8 +132,8 @@ export async function ensureMeta(game: GameId): Promise<MetadataIndex> {
 export async function ensureGlobalStats(game: GameId): Promise<void> {
   if (game in state.globalStats) return;
   set({ globalStats: { ...state.globalStats, [game]: null } });
-  const stats = await fetchGlobalStats(game);
-  set({ globalStats: { ...state.globalStats, [game]: stats ?? null } });
+  const { available, stats } = await fetchGlobalStats(game);
+  set({ globalStats: { ...state.globalStats, [game]: stats ?? null }, statsAvailable: available });
 }
 
 export function setGame(game: GameId): void {

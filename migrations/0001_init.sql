@@ -1,4 +1,5 @@
 -- Anonymous, aggregate-only gacha statistics.
+-- Applied automatically by functions/api/stats.ts on first use; kept here for reference.
 -- One row per (contributor, game, pool); a new submission from the same player replaces the
 -- previous one. `contributor` is HMAC-SHA256(STATS_PEPPER, sha256(uid)) — never a raw UID.
 CREATE TABLE IF NOT EXISTS contributions (
@@ -15,3 +16,9 @@ CREATE TABLE IF NOT EXISTS contributions (
 );
 
 CREATE INDEX IF NOT EXISTS contributions_game_pool ON contributions (game, pool);
+
+-- Holds the auto-generated HMAC pepper when no STATS_PEPPER secret is configured.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

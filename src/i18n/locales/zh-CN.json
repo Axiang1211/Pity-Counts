@@ -211,7 +211,7 @@
   "drive.none": "云端尚无备份文件。",
   "drive.wrongPass": "密码错误或备份文件已损坏。",
   "drive.error": "云端操作失败：{msg}",
-  "drive.notConfigured": "此部署尚未设置 Google OAuth 客户端 ID（VITE_GOOGLE_CLIENT_ID），云备份暂不可用。",
+  "drive.notConfigured": "云备份功能尚未开放。",
 
   "stats.title": "匿名统计",
   "stats.optIn": "参与全站匿名统计",

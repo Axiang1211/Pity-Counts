@@ -39,7 +39,7 @@ export function useRefetch() {
         return false;
       }
       toast('success', t('import.fetched', { n: applied.added, uid: applied.account.uid }));
-      if (config.statsEnabled && getState().statsOptIn) {
+      if (config.statsEnabled && getState().statsAvailable && getState().statsOptIn) {
         const contribution = await buildContribution(parsed.game, applied.account.uid, analyseAccount(applied.account, meta));
         submitContribution(contribution).catch((e) => console.warn('[stats]', e));
       }

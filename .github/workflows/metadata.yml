@@ -1,7 +1,8 @@
 name: Sync game metadata
 
-# Rebuilds public/metadata from upstream and, when it changed, publishes it to Cloudflare KV
-# (live immediately, no redeploy) and commits the refreshed static fallback.
+# Rebuilds public/metadata from upstream. When it changed, the refreshed files are committed —
+# Cloudflare Pages rebuilds automatically on push, so no secrets are needed. If the optional
+# KV secrets are set, the files are also pushed to KV so they go live within minutes.
 on:
   schedule:
     - cron: '17 3 * * *' # daily
@@ -35,7 +36,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish to Cloudflare KV
-        if: steps.diff.outputs.changed == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        if: steps.diff.outputs.changed == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.METADATA_KV_ID != ''
         run: npm run metadata:publish
       - name: Commit static fallback
         if: steps.diff.outputs.changed == 'true'

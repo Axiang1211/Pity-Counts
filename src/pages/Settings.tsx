@@ -1,10 +1,10 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
 import { DecryptError } from '../core/crypto';
 import { downloadBackup, signOut, uploadBackup } from '../core/drive';
 import { lastUpdate } from '../core/staleness';
 import { formatDate, formatNumber, LOCALES, setLocale, t, useLocale } from '../i18n';
-import { applyBackup, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
+import { applyBackup, ensureGlobalStats, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
 
 const MIN_PASSPHRASE = 8;
 
@@ -12,9 +12,15 @@ export function SettingsPage() {
   const locale = useLocale();
   const accounts = useStore((s) => s.accounts);
   const statsOptIn = useStore((s) => s.statsOptIn);
+  const statsAvailable = useStore((s) => s.statsAvailable);
+  const game = useStore((s) => s.game);
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
   const passOk = passphrase.length >= MIN_PASSPHRASE;
+
+  useEffect(() => {
+    if (config.statsEnabled) void ensureGlobalStats(game);
+  }, [game]);
 
   const backup = async () => {
     setBusy('up');
@@ -90,7 +96,7 @@ export function SettingsPage() {
         )}
       </section>
 
-      {config.statsEnabled && (
+      {config.statsEnabled && statsAvailable && (
         <section class="card" aria-labelledby="stats-title">
           <h2 id="stats-title" class="card-title">{t('stats.title')}</h2>
           <label class="toggle">

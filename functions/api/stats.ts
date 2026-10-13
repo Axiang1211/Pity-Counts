@@ -33,6 +33,43 @@ function validatePool(p: unknown): PoolIn | undefined {
   return { pool, pulls, pityHist: hist, wins, losses };
 }
 
+/**
+ * Zero-config: the schema is created on first use (same SQL as migrations/0001_init.sql) and,
+ * unless a STATS_PEPPER secret is set, a random pepper is generated once and kept in D1.
+ */
+let ready: Promise<void> | undefined;
+
+function ensureSchema(db: D1Database): Promise<void> {
+  ready ??= db
+    .batch([
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS contributions (
+          contributor TEXT NOT NULL, game TEXT NOT NULL, pool TEXT NOT NULL,
+          pulls INTEGER NOT NULL, five INTEGER NOT NULL, pity_hist TEXT NOT NULL,
+          wins INTEGER NOT NULL, losses INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+          PRIMARY KEY (contributor, game, pool))`,
+      ),
+      db.prepare('CREATE INDEX IF NOT EXISTS contributions_game_pool ON contributions (game, pool)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)'),
+    ])
+    .then(() => undefined)
+    .catch((err) => {
+      ready = undefined;
+      throw err;
+    });
+  return ready;
+}
+
+async function pepper(env: Env): Promise<string> {
+  if (env.STATS_PEPPER) return env.STATS_PEPPER;
+  const db = env.STATS_DB!;
+  const fresh = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  // INSERT OR IGNORE + read back: concurrent first requests all end up with the same value.
+  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('stats_pepper', ?1)").bind(fresh).run();
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'stats_pepper'").first<{ value: string }>();
+  return row!.value;
+}
+
 async function hmacHex(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
@@ -41,7 +78,8 @@ async function hmacHex(secret: string, message: string): Promise<string> {
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!originAllowed(request, env)) return error(403, 'origin-not-allowed');
-  if (!env.STATS_DB || !env.STATS_PEPPER) return error(503, 'stats-disabled');
+  if (!env.STATS_DB) return error(503, 'stats-disabled');
+  await ensureSchema(env.STATS_DB);
   const body = await readJson<Record<string, unknown>>(request, 32 * 1024);
   if (!body) return error(400, 'bad-json');
   const { game, contributor, pools } = body;
@@ -51,7 +89,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const valid = pools.map(validatePool);
   if (valid.some((p) => !p)) return error(400, 'bad-pool');
 
-  const key = await hmacHex(env.STATS_PEPPER, contributor);
+  const key = await hmacHex(await pepper(env), contributor);
   const now = Math.floor(Date.now() / 1000);
   const stmt = env.STATS_DB.prepare(
     `INSERT INTO contributions (contributor, game, pool, pulls, five, pity_hist, wins, losses, updated_at)
@@ -92,6 +130,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
   if (!GAMES.has(game)) return error(400, 'bad-game');
   if (!env.STATS_DB) return error(503, 'stats-disabled');
 
+  await ensureSchema(env.STATS_DB);
   const cache = caches.default;
   const cacheKey = new Request(new URL(`/api/stats?game=${game}`, request.url).toString());
   const hit = await cache.match(cacheKey);

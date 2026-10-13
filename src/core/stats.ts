@@ -67,13 +67,14 @@ export async function submitContribution(c: Contribution): Promise<void> {
   if (!res.ok) throw new Error(`stats-http-${res.status}`);
 }
 
-export async function fetchGlobalStats(game: GameId): Promise<GlobalStats | undefined> {
+/** `available: false` when the deployment has no D1 database bound (the API answers 503). */
+export async function fetchGlobalStats(game: GameId): Promise<{ available: boolean; stats?: GlobalStats }> {
   try {
     const res = await fetch(`/api/stats?game=${game}`);
-    if (!res.ok) return undefined;
-    return (await res.json()) as GlobalStats;
+    if (!res.ok) return { available: false };
+    return { available: true, stats: (await res.json()) as GlobalStats };
   } catch {
-    return undefined;
+    return { available: false };
   }
 }
 

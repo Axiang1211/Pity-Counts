@@ -2,7 +2,9 @@ export interface Env {
   ASSETS: Fetcher;
   STATS_DB?: D1Database;
   METADATA?: KVNamespace;
+  /** Optional; when unset a random pepper is generated and stored in D1. */
   STATS_PEPPER?: string;
+  /** Optional comma-separated extra origins allowed to call /api/*. */
   ALLOWED_ORIGINS?: string;
 }
 

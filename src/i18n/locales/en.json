@@ -211,7 +211,7 @@
   "drive.none": "No backup found in Drive.",
   "drive.wrongPass": "Wrong passphrase, or the backup is corrupted.",
   "drive.error": "Drive error: {msg}",
-  "drive.notConfigured": "This deployment has no Google OAuth client id (VITE_GOOGLE_CLIENT_ID), so cloud backup is unavailable.",
+  "drive.notConfigured": "Cloud backup is not available yet.",
 
   "stats.title": "Anonymous statistics",
   "stats.optIn": "Contribute to site-wide anonymous statistics",

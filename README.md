@@ -2,6 +2,10 @@
 
 跨平台綜合抽卡記錄與數據分析網站，支援《原神》、《崩壞：星穹鐵道》、《絕區零》，以 Cloudflare Pages + Pages Functions（Workers）零伺服器部署。
 
+🌐 **https://www.pitycounts.app.dreamsworld.top**（不帶 www 的網址會自動跳轉）
+
+**部署只需兩步**：在 Cloudflare 建立 Pages 應用程式（連結此 repo）並綁定網域，完整圖文步驟見 [docs/DEPLOY.md](docs/DEPLOY.md)。D1、KV、Google 備份都是選用功能，沒設定時網站會自動隱藏相關功能，照常運作。
+
 *A cross-game gacha history & pity tracker for Genshin Impact, Honkai: Star Rail and Zenless Zone Zero, deployed serverless on Cloudflare Pages. UI in 繁體中文 / 简体中文 / English.*
 
 > 本網站僅為玩家社群提供抽卡數據查詢與分析之輔助工具。網站內使用的所有遊戲相關圖片、美術素材與角色資料，其版權均歸屬於 HoYoverse（米哈遊）所有。本專案與 HoYoverse 無任何官方合作關係，僅供交流與學習使用，嚴禁將相關素材用於未經授權的商業盈利行為。
@@ -20,7 +24,8 @@
 | 歐非評級與分佈圖 | ✅ 機率模型百分位（Stouffer 合併）、全站比較、出金直方圖 | `src/core/probability.ts`、`components/PityHistogram.tsx` |
 | 遊戲主題配色、RWD、一鍵分享圖 | ✅ 1080×1920 限動尺寸，支援系統分享面板 | `src/styles.css`、`src/core/share.ts` |
 | Google Drive 加密備份 | ✅ 瀏覽器端 AES-256-GCM，`drive.appdata` 範圍 | `src/core/drive.ts`、`crypto.ts` |
-| D1 匿名統計 | ✅ 自願參與、只上傳彙總數字、UID 雜湊再 HMAC | `functions/api/stats.ts`、`migrations/` |
+| D1 匿名統計 | ✅ 自願參與、只上傳彙總數字、UID 雜湊再 HMAC；資料表與金鑰自動建立 | `functions/api/stats.ts` |
+| 非 www 自動跳轉 www | ✅ 301（POST 用 308），保留路徑與參數 | `functions/_middleware.ts` |
 | i18n（zh-TW / zh-CN / en） | ✅ 自動偵測＋手動切換，測試確保三語 key 一致 | `src/i18n/` |
 | 元數據熱更新 | ✅ KV 優先、靜態備援；每日 GitHub Action 同步 | `functions/api/metadata/`、`scripts/` |
 | 周邊導流版位 | 🔜 已預留（預設關閉） | `src/components/PromoSlot.tsx` |
@@ -41,9 +46,7 @@ npm run dev          # 只有前端（/metadata 走靜態檔）
 npm test             # Vitest：核心邏輯、UIGF、i18n、Worker API
 npm run typecheck
 
-# 完整模擬 Cloudflare 環境（含 /api/*、D1）
-echo 'STATS_PEPPER="dev"' > .dev.vars
-npm run db:migrate:local
+# 完整模擬 Cloudflare 環境（含 /api/*、本機 D1 與 KV，資料表自動建立）
 npm run build && npm run preview   # http://127.0.0.1:8788
 ```
 

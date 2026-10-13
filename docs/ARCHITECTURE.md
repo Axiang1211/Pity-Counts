@@ -1,6 +1,8 @@
 # 架構說明
 
 ```
+pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld.top（functions/_middleware.ts）
+
 瀏覽器（Preact SPA，~40 KB gzip）
  ├─ IndexedDB ……………… 抽卡紀錄（唯一的正本，只在使用者裝置）
  ├─ localStorage ………… 偏好設定、元數據快取（依 hash 版本化）
@@ -33,9 +35,9 @@
 ## 元數據熱更新流程
 
 1. `npm run metadata:build` 從上游（HoYo.Gacha 的 `GachaMetadata.json`，MIT）轉換成 `public/metadata/{hk4e,hkrpg,nap}.json` 與含 hash 的 `manifest.json`。
-2. `npm run metadata:publish` 用 wrangler 寫入 KV（先寫遊戲檔、最後寫 manifest）。**網站不需重新部署。**
+2. 更新後的檔案 commit 回 repo 時 Pages 會自動重新部署；若有綁定 KV，`npm run metadata:publish` 會直接寫入 KV（先寫遊戲檔、最後寫 manifest），**完全不需重新部署**。
 3. 前端每次載入讀 `manifest.json`（5 分鐘快取），hash 不變就使用 localStorage 的快取；變了才下載新檔（`?v=hash`，永久快取）。
-4. `.github/workflows/metadata.yml` 每日自動執行 1–2，並把新的靜態備援 commit 回 repo。
+4. `.github/workflows/metadata.yml` 每日自動執行以上步驟（KV 部分需設定 GitHub Secrets，未設定則略過）。
 
 若想把元數據放在其他 CDN / R2，設定 `VITE_METADATA_BASE` 即可。
 

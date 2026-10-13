@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onRequestPost as gachaLog } from '../functions/api/gacha-log';
 import { onRequestGet as statsGet, onRequestPost as statsPost } from '../functions/api/stats';
+import { onRequest as middleware } from '../functions/_middleware';
 import type { Env } from '../functions/_lib/env';
 
 const ORIGIN = 'https://pity.example';
@@ -45,17 +46,24 @@ describe('/api/gacha-log', () => {
 
 class FakeD1 {
   rows: unknown[][] = [];
+  settings = new Map<string, string>();
   prepare(sql: string) {
     const self = this;
-    return {
+    const stmt = (args: unknown[]) => ({
       sql,
-      bind(...args: unknown[]) {
-        return { args, all: async () => ({ results: self.query(args[0] as string) }) };
+      args,
+      all: async () => ({ results: self.query(args[0] as string) }),
+      run: async () => {
+        if (sql.includes('INSERT OR IGNORE INTO settings') && !self.settings.has('stats_pepper')) self.settings.set('stats_pepper', args[0] as string);
+        return {};
       },
-    };
+      first: async () => (sql.includes('FROM settings') ? { value: self.settings.get('stats_pepper') } : null),
+    });
+    return { ...stmt([]), bind: (...args: unknown[]) => stmt(args) };
   }
-  async batch(stmts: Array<{ args: unknown[] }>) {
+  async batch(stmts: Array<{ sql: string; args: unknown[] }>) {
     for (const s of stmts) {
+      if (!s.sql.startsWith('INSERT INTO contributions')) continue;
       this.rows = this.rows.filter((r) => !(r[0] === s.args[0] && r[1] === s.args[1] && r[2] === s.args[2]));
       this.rows.push(s.args);
     }
@@ -90,7 +98,16 @@ describe('/api/stats', () => {
     const tooMany = { ...contribution, pools: [{ ...contribution.pools[0], pulls: 10 }] };
     expect((await statsPost(ctx(post('/api/stats', tooMany), env))).status).toBe(400);
     expect((await statsPost(ctx(post('/api/stats', { ...contribution, contributor: '812345678' }), env))).status).toBe(400);
-    expect((await statsPost(ctx(post('/api/stats', contribution), { STATS_DB: env.STATS_DB }))).status).toBe(503);
+    expect((await statsPost(ctx(post('/api/stats', contribution), {}))).status).toBe(503);
+  });
+
+  it('generates and reuses a pepper when no secret is configured', async () => {
+    const db = new FakeD1();
+    const env = { STATS_DB: db as unknown as D1Database };
+    expect((await statsPost(ctx(post('/api/stats', contribution), env))).status).toBe(200);
+    expect((await statsPost(ctx(post('/api/stats', contribution), env))).status).toBe(200);
+    expect(db.settings.get('stats_pepper')).toMatch(/^[0-9a-f]{64}$/);
+    expect(db.rows).toHaveLength(1);
   });
 
   it('aggregates per pool', async () => {
@@ -104,5 +121,25 @@ describe('/api/stats', () => {
     expect(body.pools['301']!.contributors).toBe(2);
     expect(body.pools['301']!.fiveStars).toBe(4);
     expect(body.pools['301']!.avgHist[70]).toBe(2);
+  });
+});
+
+describe('www redirect middleware', () => {
+  const next = async () => new Response('page');
+  const run = (url: string, method = 'GET') =>
+    middleware({ ...ctx(new Request(url, { method })), next } as unknown as Parameters<typeof middleware>[0]);
+
+  it('sends the bare host to www, keeping path and query', async () => {
+    const res = await run('https://pitycounts.app.dreamsworld.top/#ignored');
+    expect(res.status).toBe(301);
+    const res2 = await run('http://PityCounts.app.dreamsworld.top/api/stats?game=hk4e');
+    expect(res2.headers.get('location')).toBe('https://www.pitycounts.app.dreamsworld.top/api/stats?game=hk4e');
+    expect((await run('https://pitycounts.app.dreamsworld.top/api/gacha-log', 'POST')).status).toBe(308);
+  });
+
+  it('leaves www, previews and localhost alone', async () => {
+    for (const u of ['https://www.pitycounts.app.dreamsworld.top/', 'https://abc.pity-counts.pages.dev/', 'http://127.0.0.1:8788/']) {
+      expect(await (await run(u)).text()).toBe('page');
+    }
   });
 });
