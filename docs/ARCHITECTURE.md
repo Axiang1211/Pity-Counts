@@ -3,11 +3,15 @@
 ```
 pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld.top（functions/_middleware.ts）
 
+部署：Cloudflare Workers + 靜態資產（wrangler.jsonc）。`worker/index.ts` 把 /api/* 分派給 functions/ 中的
+處理函式（Pages Functions 寫法，因此同一份程式也能部署為 Cloudflare Pages）。雜湊檔名的 JS/CSS、
+/metadata/、/scripts/ 由資產層直接回應，不會觸發 Worker。
+
 瀏覽器（Preact SPA，~40 KB gzip）
  ├─ IndexedDB ……………… 抽卡紀錄（唯一的正本，只在使用者裝置）
  ├─ localStorage ………… 偏好設定、元數據快取（依 hash 版本化）
  ├─ Google Drive API …… 加密備份（drive.appdata，瀏覽器直連，不經本站）
- └─ fetch /api/* ─────▶ Cloudflare Pages Functions
+ └─ fetch /api/* ─────▶ Cloudflare Worker（worker/index.ts → functions/）
                           ├─ POST /api/gacha-log     → HoYoverse getGachaLog（固定白名單，不記錄）
                           ├─ GET  /api/metadata/:file → KV「METADATA」→ 靜態 /metadata/ 備援
                           └─ GET/POST /api/stats      → D1「STATS_DB」（匿名彙總，邊緣快取 10 分鐘）
@@ -35,7 +39,7 @@ pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld
 ## 元數據熱更新流程
 
 1. `npm run metadata:build` 從上游（HoYo.Gacha 的 `GachaMetadata.json`，MIT）轉換成 `public/metadata/{hk4e,hkrpg,nap}.json` 與含 hash 的 `manifest.json`。
-2. 更新後的檔案 commit 回 repo 時 Pages 會自動重新部署；若有綁定 KV，`npm run metadata:publish` 會直接寫入 KV（先寫遊戲檔、最後寫 manifest），**完全不需重新部署**。
+2. 更新後的檔案 commit 回 repo 時 Cloudflare 會自動重新部署；若有綁定 KV，`npm run metadata:publish` 會直接寫入 KV（先寫遊戲檔、最後寫 manifest），**完全不需重新部署**。
 3. 前端每次載入讀 `manifest.json`（5 分鐘快取），hash 不變就使用 localStorage 的快取；變了才下載新檔（`?v=hash`，永久快取）。
 4. `.github/workflows/metadata.yml` 每日自動執行以上步驟（KV 部分需設定 GitHub Secrets，未設定則略過）。
 

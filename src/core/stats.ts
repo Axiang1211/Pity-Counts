@@ -72,7 +72,9 @@ export async function fetchGlobalStats(game: GameId): Promise<{ available: boole
   try {
     const res = await fetch(`/api/stats?game=${game}`);
     if (!res.ok) return { available: false };
-    return { available: true, stats: (await res.json()) as GlobalStats };
+    const body = (await res.json()) as GlobalStats | { disabled: true };
+    if ('disabled' in body) return { available: false };
+    return { available: true, stats: body };
   } catch {
     return { available: false };
   }

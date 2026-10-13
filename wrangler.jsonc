@@ -1,0 +1,22 @@
+{
+  // Cloudflare Workers + static assets. Workers Builds runs `npm run build` then `npx wrangler deploy`.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pity-counts",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Pages and /api/* go through the Worker (www redirect + API); hashed bundles,
+    // metadata and scripts are served straight from the edge without invoking it.
+    "run_worker_first": ["/*", "!/assets/*", "!/metadata/*", "!/scripts/*", "!/favicon.svg"]
+  },
+  "observability": { "enabled": true },
+  // Keep runtime variables added in the dashboard (e.g. ALLOWED_ORIGINS) across deploys.
+  "keep_vars": true
+
+  // Optional — anonymous statistics. Create a D1 database named "pity-counts-stats" in the
+  // dashboard, then add (the table is created automatically on first use):
+  // "d1_databases": [{ "binding": "STATS_DB", "database_name": "pity-counts-stats", "database_id": "<id>" }]
+}

@@ -128,7 +128,8 @@ interface PoolOut {
 export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
   const game = new URL(request.url).searchParams.get('game') ?? '';
   if (!GAMES.has(game)) return error(400, 'bad-game');
-  if (!env.STATS_DB) return error(503, 'stats-disabled');
+  // Not an error: the deployment simply hasn't bound a D1 database. The UI hides stats.
+  if (!env.STATS_DB) return json({ game, disabled: true }, { headers: { 'cache-control': 'public, max-age=300' } });
 
   await ensureSchema(env.STATS_DB);
   const cache = caches.default;

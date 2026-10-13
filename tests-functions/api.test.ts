@@ -110,6 +110,12 @@ describe('/api/stats', () => {
     expect(db.rows).toHaveLength(1);
   });
 
+  it('reports itself disabled (not an error) when no D1 is bound', async () => {
+    const res = await statsGet(ctx(new Request(`${ORIGIN}/api/stats?game=hk4e`), {}));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ disabled: true });
+  });
+
   it('aggregates per pool', async () => {
     const db = new FakeD1();
     const env = { STATS_DB: db as unknown as D1Database, STATS_PEPPER: 'pepper' };

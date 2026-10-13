@@ -1,7 +1,7 @@
 name: Sync game metadata
 
 # Rebuilds public/metadata from upstream. When it changed, the refreshed files are committed —
-# Cloudflare Pages rebuilds automatically on push, so no secrets are needed. If the optional
+# Cloudflare (Workers Builds / Pages) rebuilds automatically on push, so no secrets are needed. If the optional
 # KV secrets are set, the files are also pushed to KV so they go live within minutes.
 on:
   schedule:

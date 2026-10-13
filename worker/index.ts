@@ -1,0 +1,57 @@
+import type { Env } from '../functions/_lib/env';
+import { error } from '../functions/_lib/env';
+import { onRequest as redirectMiddleware } from '../functions/_middleware';
+import { onRequest as gachaLogOther, onRequestPost as gachaLogPost } from '../functions/api/gacha-log';
+import { onRequestGet as metadataGet } from '../functions/api/metadata/[[path]]';
+import { onRequestGet as statsGet, onRequestPost as statsPost } from '../functions/api/stats';
+
+/**
+ * Cloudflare Workers entry (Workers + static assets, deployed with `npx wrangler deploy`).
+ * The request handlers live in functions/ in Pages Functions style; this file routes to them,
+ * so the same code also deploys unchanged as a Cloudflare Pages project.
+ *
+ * Static files in dist/ are served by the assets layer directly; only the paths listed in
+ * wrangler.jsonc `assets.run_worker_first` (pages + /api/*) reach this Worker.
+ */
+type Handler = PagesFunction<Env, string>;
+
+function context(request: Request, env: Env, ctx: ExecutionContext, next: () => Promise<Response>, params: Record<string, string | string[]> = {}) {
+  return {
+    request,
+    env,
+    params,
+    data: {},
+    functionPath: new URL(request.url).pathname,
+    waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
+    passThroughOnException: () => ctx.passThroughOnException(),
+    next,
+  } as unknown as EventContext<Env, string, Record<string, unknown>>;
+}
+
+function route(request: Request): { handler: Handler; params?: Record<string, string[]> } | Response | undefined {
+  const { pathname } = new URL(request.url);
+  if (!pathname.startsWith('/api/')) return undefined;
+  if (pathname === '/api/gacha-log') return { handler: request.method === 'POST' ? gachaLogPost : gachaLogOther };
+  if (pathname === '/api/stats') {
+    if (request.method === 'GET' || request.method === 'HEAD') return { handler: statsGet };
+    if (request.method === 'POST') return { handler: statsPost };
+    return error(405, 'method-not-allowed');
+  }
+  if (pathname.startsWith('/api/metadata/')) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'method-not-allowed');
+    return { handler: metadataGet as Handler, params: { path: pathname.slice('/api/metadata/'.length).split('/') } };
+  }
+  return error(404, 'not-found');
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const dispatch = async (): Promise<Response> => {
+      const match = route(request);
+      if (!match) return env.ASSETS.fetch(request);
+      if (match instanceof Response) return match;
+      return match.handler(context(request, env, ctx, () => env.ASSETS.fetch(request), match.params));
+    };
+    return redirectMiddleware(context(request, env, ctx, dispatch));
+  },
+} satisfies ExportedHandler<Env>;
