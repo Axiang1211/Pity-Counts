@@ -9,7 +9,7 @@ const env = import.meta.env;
  * (they appear in every page that uses Google sign-in), so it lives in the code; the
  * VITE_GOOGLE_CLIENT_ID build variable can still override it.
  */
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '1074602422748-1e8jcm5uigcn0svlsmnmvote34vgdmmt.apps.googleusercontent.com';
 
 export const config = {
   /** Operator contact shown on /about, /privacy and /terms. */
