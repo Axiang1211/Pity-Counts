@@ -20,21 +20,32 @@ function U([string]$s) { [regex]::Unescape($s) }   # keep this file ASCII-only f
 $low = Join-Path $env:USERPROFILE 'AppData\LocalLow'
 $games = @(
   @{ Name = 'Genshin Impact';                Logs = @("$low\miHoYo\Genshin Impact\output_log.txt", "$low\miHoYo\Genshin Impact\Player.log");  Data = '(?<p>[A-Za-z]:/[^\r\n]*?(GenshinImpact_Data|YuanShen_Data))' },
-  @{ Name = (U '原神 (CN)');        Logs = @("$low\miHoYo\$(U '原神')\output_log.txt", "$low\miHoYo\$(U '原神')\Player.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?(GenshinImpact_Data|YuanShen_Data))' },
+  @{ Name = (U '\u539f\u795e (CN)');        Logs = @("$low\miHoYo\$(U '\u539f\u795e')\output_log.txt", "$low\miHoYo\$(U '\u539f\u795e')\Player.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?(GenshinImpact_Data|YuanShen_Data))' },
   @{ Name = 'Honkai: Star Rail';            Logs = @("$low\Cognosphere\Star Rail\Player.log", "$low\Cognosphere\Star Rail\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?StarRail_Data)' },
-  @{ Name = (U '崩坏：星穹铁道 (CN)'); Logs = @("$low\miHoYo\$(U '崩坏：星穹铁道')\Player.log", "$low\miHoYo\$(U '崩坏：星穹铁道')\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?StarRail_Data)' },
+  @{ Name = (U '\u5d29\u574f\uff1a\u661f\u7a79\u94c1\u9053 (CN)'); Logs = @("$low\miHoYo\$(U '\u5d29\u574f\uff1a\u661f\u7a79\u94c1\u9053')\Player.log", "$low\miHoYo\$(U '\u5d29\u574f\uff1a\u661f\u7a79\u94c1\u9053')\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?StarRail_Data)' },
   @{ Name = 'Zenless Zone Zero';            Logs = @("$low\miHoYo\ZenlessZoneZero\Player.log", "$low\miHoYo\ZenlessZoneZero\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?ZenlessZoneZero_Data)' },
-  @{ Name = (U '绝区零 (CN)');  Logs = @("$low\miHoYo\$(U '绝区零')\Player.log", "$low\miHoYo\$(U '绝区零')\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?ZenlessZoneZero_Data)' }
+  @{ Name = (U '\u7edd\u533a\u96f6 (CN)');  Logs = @("$low\miHoYo\$(U '\u7edd\u533a\u96f6')\Player.log", "$low\miHoYo\$(U '\u7edd\u533a\u96f6')\Player-prev.log"); Data = '(?<p>[A-Za-z]:/[^\r\n]*?ZenlessZoneZero_Data)' }
 )
 
 function Read-Shared([string]$path) {
-  # The game keeps its files open; read with FileShare.ReadWrite instead of locking them.
-  $fs = [System.IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+  # The running game keeps its log and web cache open. Open them the way the game expects
+  # other readers to (sharing read, write AND delete), so we never need to close the game.
   try {
-    $ms = New-Object System.IO.MemoryStream
-    $fs.CopyTo($ms)
-    return $ms.ToArray()
-  } finally { $fs.Dispose() }
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+    try {
+      $ms = New-Object System.IO.MemoryStream
+      $fs.CopyTo($ms)
+      return ,$ms.ToArray()   # leading comma: return the byte[] as-is instead of unrolling it
+    } finally { $fs.Dispose() }
+  } catch {
+    # Fallback: copy to a temp file first (some setups still refuse a direct read).
+    $tmp = [System.IO.Path]::GetTempFileName()
+    try {
+      Copy-Item -LiteralPath $path -Destination $tmp -Force -ErrorAction Stop
+      return ,[System.IO.File]::ReadAllBytes($tmp)
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+  }
 }
 
 function Find-DataDir($game) {
@@ -55,8 +66,13 @@ function Find-Url([string]$dataDir) {
     Where-Object { Test-Path -LiteralPath $_ } |
     Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending
   foreach ($cache in $candidates) {
-    # data_2 is binary; Latin-1 maps every byte 1:1 so the ASCII URLs survive intact.
-    $text = [System.Text.Encoding]::GetEncoding(28591).GetString((Read-Shared $cache))
+    try {
+      # data_2 is binary; Latin-1 maps every byte 1:1 so the ASCII URLs survive intact.
+      $text = [System.Text.Encoding]::GetEncoding(28591).GetString((Read-Shared $cache))
+    } catch {
+      Write-Host ("  (warn) cannot read {0}: {1}" -f $cache, $_.Exception.Message) -ForegroundColor DarkYellow
+      continue
+    }
     $urls = [regex]::Matches($text, 'https://[!-~]+?authkey=[!-~]+') |
       ForEach-Object { $_.Value } |
       Where-Object { $_ -match 'gacha|getGachaLog|getLdGachaLog' }
@@ -69,9 +85,15 @@ Write-Host ''
 Write-Host 'Pity Counts - looking for gacha history links...' -ForegroundColor Cyan
 $found = @()
 foreach ($g in $games) {
-  $dir = Find-DataDir $g
-  if (-not $dir) { continue }
-  $url = Find-Url $dir
+  try {
+    $dir = Find-DataDir $g
+    if (-not $dir) { continue }
+    $url = Find-Url $dir
+  } catch {
+    # One broken install must not stop the others from being checked.
+    Write-Host ("  (error) {0}: {1}" -f $g.Name, $_.Exception.Message) -ForegroundColor Red
+    continue
+  }
   if ($url) {
     $found += [pscustomobject]@{ Name = $g.Name; Url = $url }
     Write-Host ("  [{0}] {1}" -f $found.Count, $g.Name) -ForegroundColor Green
