@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="36 40 440 440" role="img" aria-label="Pity Counts">
+  <defs>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9d4ff"/>
+      <stop offset="1" stop-color="#6ea8f0"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="0.5" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#3b5bd6"/>
+      <stop offset="0.65" stop-color="#1c2f86"/>
+      <stop offset="1" stop-color="#14215e"/>
+    </radialGradient>
+    <clipPath id="eyeL"><ellipse cx="203" cy="318" rx="31" ry="38"/></clipPath>
+    <clipPath id="eyeR"><ellipse cx="309" cy="318" rx="31" ry="38"/></clipPath>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- twin tails -->
+    <path d="M162 226 C 98 230 58 290 66 352 C 70 384 62 402 46 414 C 92 424 128 402 142 370 C 150 350 156 318 164 290 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <path d="M350 226 C 414 230 454 290 446 352 C 442 384 450 402 466 414 C 420 424 384 402 370 370 C 362 350 356 318 348 290 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- back hair -->
+    <path d="M112 286 C 104 180 176 112 256 112 C 336 112 408 180 400 286 C 398 326 388 352 372 368 Q 256 384 140 368 C 124 352 114 326 112 286 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- face -->
+    <ellipse cx="256" cy="304" rx="118" ry="98" fill="#fff4ec" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- side locks -->
+    <path d="M142 248 C 126 300 128 352 150 396 C 162 362 170 318 176 270 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <path d="M370 248 C 386 300 384 352 362 396 C 350 362 342 318 336 270 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- bangs -->
+    <path d="M122 262 C 118 176 186 128 256 128 C 326 128 394 176 390 262 Q 386 280 374 296 Q 368 258 346 240 Q 346 266 328 286 Q 324 246 300 224 Q 300 252 278 274 Q 274 238 252 218 Q 246 248 228 272 Q 222 240 206 228 Q 200 258 182 282 Q 176 254 162 240 Q 156 270 140 292 Q 128 280 122 262 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- hair shine -->
+    <ellipse cx="186" cy="176" rx="13" ry="9" fill="#ffffff" transform="rotate(-30 186 176)"/>
+    <circle cx="208" cy="166" r="5" fill="#ffffff"/>
+    <circle cx="300" cy="200" r="5" fill="#ffffff" opacity="0.9"/>
+    <!-- ahoge -->
+    <path d="M246 130 C 226 86 262 52 298 68 C 322 80 312 116 284 114 C 296 104 296 88 280 84 C 260 80 254 106 264 128 Z" fill="url(#hair)" stroke="#1d3a8f" stroke-width="7"/>
+    <!-- ribbons -->
+    <path d="M158 226 L 116 204 L 124 256 Z M158 226 L 184 190 L 194 242 Z" fill="#f9d65c" stroke="#1d3a8f" stroke-width="6"/>
+    <path d="M354 226 L 396 204 L 388 256 Z M354 226 L 328 190 L 318 242 Z" fill="#f9d65c" stroke="#1d3a8f" stroke-width="6"/>
+    <!-- eyes -->
+    <g>
+      <ellipse cx="203" cy="318" rx="31" ry="38" fill="url(#eye)" stroke="#14215e" stroke-width="5"/>
+      <ellipse cx="203" cy="350" rx="26" ry="12" fill="#d0566b" clip-path="url(#eyeL)" opacity="0.9"/>
+      <circle cx="214" cy="302" r="12" fill="#ffffff"/>
+      <circle cx="192" cy="334" r="5" fill="#ffffff"/>
+      <path d="M196 312 Q197 318 203 319 Q197 320 196 326 Q195 320 189 319 Q195 318 196 312Z" fill="#ffe27a"/>
+      <ellipse cx="309" cy="318" rx="31" ry="38" fill="url(#eye)" stroke="#14215e" stroke-width="5"/>
+      <ellipse cx="309" cy="350" rx="26" ry="12" fill="#d0566b" clip-path="url(#eyeR)" opacity="0.9"/>
+      <circle cx="320" cy="302" r="12" fill="#ffffff"/>
+      <circle cx="298" cy="334" r="5" fill="#ffffff"/>
+      <path d="M302 312 Q303 318 309 319 Q303 320 302 326 Q301 320 295 319 Q301 318 302 312Z" fill="#ffe27a"/>
+    </g>
+    <!-- blush -->
+    <ellipse cx="168" cy="358" rx="19" ry="11" fill="#f6a9a9" opacity="0.7"/>
+    <ellipse cx="344" cy="358" rx="19" ry="11" fill="#f6a9a9" opacity="0.7"/>
+    <!-- mouth -->
+    <path d="M238 352 Q256 388 274 352 Q256 360 238 352 Z" fill="#ef8a96" stroke="#9b3b4b" stroke-width="4"/>
+  </g>
+</svg>

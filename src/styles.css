@@ -171,7 +171,12 @@ textarea {
   font-size: 1.1rem;
 }
 .brand-mark {
-  color: var(--accent);
+  display: block;
+  flex: none;
+}
+.hero-logo {
+  display: block;
+  margin: 0 auto 12px;
 }
 .main-nav {
   display: flex;

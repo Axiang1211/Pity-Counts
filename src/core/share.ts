@@ -13,6 +13,8 @@ export interface ShareCardData {
   recentHeading: string;
   recent: Array<{ name: string; pity: number; featured?: boolean }>;
   footer: string;
+  /** Site logo drawn in the top-right corner (already loaded). */
+  logo?: CanvasImageSource;
   theme: { from: string; to: string; accent: string; text: string; muted: string; card: string };
 }
 
@@ -51,13 +53,16 @@ export function drawShareCard(canvas: HTMLCanvasElement, d: ShareCardData): void
   ctx.fillRect(0, 0, W, H);
 
   const pad = 72;
+  const logoSize = 196;
+  if (d.logo) ctx.drawImage(d.logo, W - pad - logoSize + 12, 52, logoSize, logoSize);
+  const headWidth = W - pad * 2 - (d.logo ? logoSize : 0);
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = theme.muted;
   ctx.font = `600 34px ${FONT}`;
   ctx.fillText(d.title, pad, 130);
   ctx.fillStyle = theme.text;
   ctx.font = `800 64px ${FONT}`;
-  ctx.fillText(fitText(ctx, d.gameName, W - pad * 2), pad, 210);
+  ctx.fillText(fitText(ctx, d.gameName, headWidth), pad, 210);
   ctx.fillStyle = theme.muted;
   ctx.font = `500 32px ${FONT}`;
   ctx.fillText(d.uidLabel, pad, 262);

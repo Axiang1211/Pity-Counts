@@ -34,6 +34,13 @@ export function ShareDialog(props: {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
+  const [logo, setLogo] = useState<HTMLImageElement>();
+
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setLogo(img);
+    img.src = '/brand/logo.svg';
+  }, []);
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -67,6 +74,7 @@ export function ShareDialog(props: {
       recentHeading: t('share.recent'),
       recent,
       footer: `${config.siteUrl} · ${t('share.footer')}`,
+      logo,
       theme: {
         from: cssVar('--share-from') || '#101626',
         to: cssVar('--share-to') || '#26304a',
@@ -77,7 +85,7 @@ export function ShareDialog(props: {
       },
     };
     drawShareCard(canvasRef.current, data);
-  }, [locale, account, analysis, luck, meta]);
+  }, [locale, account, analysis, luck, meta, logo]);
 
   const share = async () => {
     if (!canvasRef.current) return;

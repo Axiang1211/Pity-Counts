@@ -12,7 +12,7 @@ export function Header({ route }: { route: Route }) {
     <header class="site-header">
       <div class="header-row">
         <a class="brand" href={href('dashboard')}>
-          <span class="brand-mark" aria-hidden="true">◆</span>
+          <img class="brand-mark" src="/brand/mark.svg" width="34" height="34" alt="" />
           <span>{t('app.name')}</span>
         </a>
         <nav class="main-nav" aria-label={t('nav.label')}>
