@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { AccountBar } from '../components/AccountBar';
+import { ExportPanel } from '../components/ExportPanel';
+import { Highlights } from '../components/Highlights';
+import { LuckCard } from '../components/LuckCard';
+import { PityHistogram } from '../components/PityHistogram';
+import { PoolCard } from '../components/PoolCard';
+import { PromoSlot } from '../components/PromoSlot';
+import { href } from '../components/router';
+import { ShareDialog } from '../components/ShareDialog';
+import { SiteStats } from '../components/SiteStats';
+import { StalenessBanner } from '../components/StalenessBanner';
+import { config } from '../config';
+import { findHighlights } from '../core/highlights';
+import { analyseAccount } from '../core/pity';
+import { evaluateLuck } from '../core/probability';
+import { isAuthKeyExpired } from '../core/staleness';
+import { sitePercentile } from '../core/stats';
+import { formatNumber, formatPercent, t, useLocale } from '../i18n';
+import { accountsFor, currentAccount, ensureGlobalStats, useStore } from '../state/store';
+import { useRefetch } from './useRefetch';
+
+export function Dashboard() {
+  useLocale();
+  const s = useStore((x) => x);
+  const game = s.game;
+  const meta = s.metas[game];
+  const accounts = accountsFor(s, game);
+  const account = currentAccount(s, game);
+  const [sharing, setSharing] = useState(false);
+  const refetch = useRefetch();
+
+  useEffect(() => {
+    if (config.statsEnabled) void ensureGlobalStats(game);
+  }, [game]);
+
+  const analysis = useMemo(() => (account && meta ? analyseAccount(account, meta) : undefined), [account, meta]);
+  const luck = useMemo(() => (analysis ? evaluateLuck(analysis.pools) : undefined), [analysis]);
+  const highlights = useMemo(() => (analysis ? findHighlights(analysis.pools) : []), [analysis]);
+
+  if (!s.ready || !meta) return <p class="loading">{t('common.loading')}</p>;
+
+  if (!account || !analysis || !luck) {
+    return (
+      <section class="empty-state card">
+        <h1>{t('dashboard.emptyTitle', { game: t(`game.${game}`) })}</h1>
+        <p>{t('dashboard.emptyBody')}</p>
+        <div class="button-row">
+          <a class="button button-primary" href={href('import')}>
+            {t('dashboard.importCta')}
+          </a>
+          <a class="button" href={href('guide')}>
+            {t('dashboard.guideCta')}
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  const characterPool = analysis.pools.find((p) => p.rule.kind === 'character');
+  const global = s.globalStats[game];
+  const sitePct =
+    global && characterPool?.avgPity != null && global.pools[characterPool.rule.id]
+      ? sitePercentile(global.pools[characterPool.rule.id]!, characterPool.avgPity)
+      : null;
+  const trials = analysis.pools.reduce((sum, p) => sum + p.wins + p.losses, 0);
+  const wins = analysis.pools.reduce((sum, p) => sum + p.wins, 0);
+  const canRefetch = !!account.savedUrl && !isAuthKeyExpired(account.savedUrl.savedAt);
+  const metaStale = meta.lastBannerEnd > 0 && Date.now() - meta.lastBannerEnd > 14 * 24 * 3600 * 1000;
+
+  return (
+    <div class="dashboard">
+      <div class="dashboard-top">
+        <AccountBar accounts={accounts} current={account} />
+        <div class="button-row">
+          {canRefetch && (
+            <button type="button" class="button" onClick={() => refetch.run(account)} disabled={refetch.busy}>
+              {refetch.busy ? t('import.fetching', { n: refetch.progress }) : t('dashboard.refresh')}
+            </button>
+          )}
+          <button type="button" class="button button-primary" onClick={() => setSharing(true)}>
+            {t('share.open')}
+          </button>
+        </div>
+      </div>
+      <StalenessBanner account={account} />
+      {metaStale && <p class="notice small">{t('dashboard.metaStale')}</p>}
+
+      <section class="summary-grid" aria-label={t('summary.label')}>
+        <div class="stat-tile">
+          <span class="stat-label">{t('summary.totalPulls')}</span>
+          <span class="stat-value">{formatNumber(analysis.totalPulls)}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{t('summary.fiveStars')}</span>
+          <span class="stat-value">{formatNumber(analysis.totalFiveStars)}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{t('summary.avgPity')}</span>
+          <span class="stat-value">{luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1)}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{t('summary.winRate')}</span>
+          <span class="stat-value">{trials ? formatPercent(wins / trials, 0) : '—'}</span>
+        </div>
+      </section>
+
+      <div class="dashboard-grid">
+        <LuckCard luck={luck} sitePercentile={sitePct} />
+        <Highlights items={highlights} meta={meta} />
+      </div>
+
+      <section aria-labelledby="pools-title">
+        <h2 id="pools-title" class="section-title">{t('dashboard.pools')}</h2>
+        <div class="pool-grid">
+          {analysis.pools.map((p) => (
+            <PoolCard key={p.rule.id} pool={p} meta={meta} />
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="charts-title">
+        <h2 id="charts-title" class="section-title">{t('dashboard.charts')}</h2>
+        <div class="pool-grid">
+          {analysis.pools
+            .filter((p) => p.fiveStars.length > 0)
+            .map((p) => (
+              <PityHistogram key={p.rule.id} pool={p} />
+            ))}
+        </div>
+      </section>
+
+      {global && <SiteStats stats={global} pools={analysis.pools} />}
+
+      <section class="card" aria-labelledby="export-title">
+        <h2 id="export-title" class="card-title">{t('export.title')}</h2>
+        <p class="muted">{t('export.body')}</p>
+        <ExportPanel account={account} all={s.accounts} metas={s.metas} />
+      </section>
+
+      <PromoSlot placement="dashboard" game={game} />
+
+      {sharing && (
+        <ShareDialog account={account} analysis={analysis} luck={luck} meta={meta} onClose={() => setSharing(false)} />
+      )}
+    </div>
+  );
+}

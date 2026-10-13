@@ -1,0 +1,50 @@
+# 架構說明
+
+```
+瀏覽器（Preact SPA，~40 KB gzip）
+ ├─ IndexedDB ……………… 抽卡紀錄（唯一的正本，只在使用者裝置）
+ ├─ localStorage ………… 偏好設定、元數據快取（依 hash 版本化）
+ ├─ Google Drive API …… 加密備份（drive.appdata，瀏覽器直連，不經本站）
+ └─ fetch /api/* ─────▶ Cloudflare Pages Functions
+                          ├─ POST /api/gacha-log     → HoYoverse getGachaLog（固定白名單，不記錄）
+                          ├─ GET  /api/metadata/:file → KV「METADATA」→ 靜態 /metadata/ 備援
+                          └─ GET/POST /api/stats      → D1「STATS_DB」（匿名彙總，邊緣快取 10 分鐘）
+```
+
+## 前端模組（`src/core/`，皆為純邏輯、可單元測試）
+
+| 檔案 | 職責 |
+|---|---|
+| `types.ts` | `GachaRecord`、`Account`、`PoolRule` 等資料型別。稀有度統一為 3/4/5（絕區零 B/A/S = 2/3/4 會轉換）。 |
+| `games.ts` | 三款遊戲的預設卡池規則：哪些 gacha_type 共用保底（原神 301+400）、硬／軟保底、基礎機率、UP 機率、API 參數名稱。 |
+| `metadata.ts` | 載入元數據（物品 ID/名稱/稀有度、歷史卡池排程），判斷一抽是否為 UP（含國際服時區 12 小時容差）。元數據可覆寫 `pools` 規則，因此機率參數也能熱更新。 |
+| `pity.ts` | 每個卡池的墊抽、四星墊抽、五星清單、UP／歪／保底、不歪率、每 UP 花費、連歪次數。 |
+| `probability.ts` | 軟保底機率模型 → 出金分佈、期望值；百分位（≤12 個五星用精確卷積，否則常態近似）；以 Stouffer 法合併為歐非評級。 |
+| `authkey.ts` | 從任意貼上的文字中擷取最新的紀錄網址、辨識遊戲與伺服器、保留必要參數。 |
+| `fetcher.ts` | 經 `/api/gacha-log` 逐頁抓取（`end_id` 分頁、遇到已存在 id 即停止＝增量更新、`-110` 自動退避重試）。 |
+| `uigf.ts` | UIGF v4 / v3 / SRGF 匯入、合併去重、匯出（自動以元數據補 `item_id`）。 |
+| `staleness.ts` | 距上次更新天數、6 個月遺失倒數、AuthKey 24 小時有效期。 |
+| `highlights.ts` | 雙黃、10 抽內出金等高光時刻（未來 Discord 推播用）。 |
+| `crypto.ts` / `drive.ts` | PBKDF2 + AES-GCM 加密；Google Identity Services token 模式 + Drive REST。 |
+| `stats.ts` | 產生匿名貢獻資料、讀取全站統計、計算站內百分位。 |
+| `share.ts` | Canvas 繪製 1080×1920 分享圖、Web Share API／下載。 |
+| `providers.ts` | 遊戲切換列的資料來源清單（含預留的 DCPlay）。 |
+
+## 元數據熱更新流程
+
+1. `npm run metadata:build` 從上游（HoYo.Gacha 的 `GachaMetadata.json`，MIT）轉換成 `public/metadata/{hk4e,hkrpg,nap}.json` 與含 hash 的 `manifest.json`。
+2. `npm run metadata:publish` 用 wrangler 寫入 KV（先寫遊戲檔、最後寫 manifest）。**網站不需重新部署。**
+3. 前端每次載入讀 `manifest.json`（5 分鐘快取），hash 不變就使用 localStorage 的快取；變了才下載新檔（`?v=hash`，永久快取）。
+4. `.github/workflows/metadata.yml` 每日自動執行 1–2，並把新的靜態備援 commit 回 repo。
+
+若想把元數據放在其他 CDN / R2，設定 `VITE_METADATA_BASE` 即可。
+
+## 判定 UP／歪 的方式
+
+依 `gacha_type` 找出該時間點的卡池（元數據時間為 UTC+8；紀錄時間依帳號時區換算）。國際服下半卡池以伺服器當地時間 18:00 開放，因此在卡池交界 12 小時內也比對相鄰卡池。找不到排程（元數據尚未更新）時顯示「未知」，保底狀態也會標為未知，而不是猜測。
+
+## 已知取捨
+
+- 機率模型參數為社群估計值（原神角色池期望 ≈62.3 抽／五星），寫在 `games.ts`，可經元數據覆寫。
+- 原神 5.0 後的「捕獲明光」機制未納入機率計算，只顯示連歪次數。
+- 全站統計目前在讀取時彙總（有邊緣快取）；規模變大時改為寫入時維護彙總表。

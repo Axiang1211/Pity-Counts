@@ -1,0 +1,258 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { ParsedGachaUrl } from '../core/authkey';
+import type { FetchResult } from '../core/fetcher';
+import { guessTimezone } from '../core/games';
+import { loadMetadata, type MetadataIndex } from '../core/metadata';
+import { compareId } from '../core/pity';
+import { fetchGlobalStats, type GlobalStats } from '../core/stats';
+import * as storage from '../core/storage';
+import { accountKey, GAME_IDS, type Account, type GameId } from '../core/types';
+import { mergeRecords, type ImportedAccount } from '../core/uigf';
+
+export interface Toast {
+  id: number;
+  kind: 'info' | 'success' | 'error';
+  text: string;
+}
+
+export interface AppState {
+  ready: boolean;
+  game: GameId;
+  accounts: Account[];
+  /** Selected account key per game. */
+  selected: Partial<Record<GameId, string>>;
+  metas: Partial<Record<GameId, MetadataIndex>>;
+  globalStats: Partial<Record<GameId, GlobalStats | null>>;
+  statsOptIn: boolean;
+  toasts: Toast[];
+}
+
+const PREFS_KEY = 'pc.prefs';
+
+interface Prefs {
+  game?: GameId;
+  selected?: Partial<Record<GameId, string>>;
+  statsOptIn?: boolean;
+}
+
+function readPrefs(): Prefs {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Prefs;
+  } catch {
+    return {};
+  }
+}
+
+function writePrefs(s: AppState): void {
+  try {
+    const prefs: Prefs = { game: s.game, selected: s.selected, statsOptIn: s.statsOptIn };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
+
+const prefs = typeof localStorage === 'undefined' ? {} : readPrefs();
+
+let state: AppState = {
+  ready: false,
+  game: prefs.game && GAME_IDS.includes(prefs.game) ? prefs.game : 'hk4e',
+  accounts: [],
+  selected: prefs.selected ?? {},
+  metas: {},
+  globalStats: {},
+  statsOptIn: prefs.statsOptIn ?? false,
+  toasts: [],
+};
+
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<AppState>): void {
+  state = { ...state, ...patch };
+  writePrefs(state);
+  listeners.forEach((fn) => fn());
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+export function useStore<T>(selector: (s: AppState) => T): T {
+  const [value, setValue] = useState(() => selector(state));
+  useEffect(() => {
+    const update = () => setValue(() => selector(state));
+    listeners.add(update);
+    update();
+    return () => void listeners.delete(update);
+  }, []);
+  return value;
+}
+
+// --- Toasts ----------------------------------------------------------------------------------
+
+let toastSeq = 0;
+
+export function toast(kind: Toast['kind'], text: string, ttl = 5000): void {
+  const item = { id: ++toastSeq, kind, text };
+  set({ toasts: [...state.toasts, item] });
+  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== item.id) }), ttl);
+}
+
+// --- Lifecycle -------------------------------------------------------------------------------
+
+export async function init(): Promise<void> {
+  let accounts: Account[] = [];
+  try {
+    accounts = await storage.listAccounts();
+  } catch (err) {
+    console.error('[storage] IndexedDB unavailable', err);
+  }
+  // Drop expired AuthKey links (they're useless after ~24h and are the only sensitive value we keep).
+  const now = Date.now();
+  for (const acc of accounts) {
+    if (acc.savedUrl && now - acc.savedUrl.savedAt > 24 * 3600 * 1000) {
+      delete acc.savedUrl;
+      void storage.putAccount(acc);
+    }
+  }
+  set({ accounts, ready: true });
+  void ensureMeta(state.game);
+}
+
+export async function ensureMeta(game: GameId): Promise<MetadataIndex> {
+  const existing = state.metas[game];
+  if (existing) return existing;
+  const meta = await loadMetadata(game);
+  set({ metas: { ...state.metas, [game]: meta } });
+  return meta;
+}
+
+export async function ensureGlobalStats(game: GameId): Promise<void> {
+  if (game in state.globalStats) return;
+  set({ globalStats: { ...state.globalStats, [game]: null } });
+  const stats = await fetchGlobalStats(game);
+  set({ globalStats: { ...state.globalStats, [game]: stats ?? null } });
+}
+
+export function setGame(game: GameId): void {
+  set({ game });
+  void ensureMeta(game);
+}
+
+export function selectAccount(game: GameId, key: string): void {
+  set({ selected: { ...state.selected, [game]: key } });
+}
+
+export function setStatsOptIn(v: boolean): void {
+  set({ statsOptIn: v });
+}
+
+export function accountsFor(s: AppState, game: GameId): Account[] {
+  return s.accounts.filter((a) => a.game === game).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function currentAccount(s: AppState, game: GameId = s.game): Account | undefined {
+  const list = accountsFor(s, game);
+  return list.find((a) => a.key === s.selected[game]) ?? list[0];
+}
+
+async function save(account: Account): Promise<void> {
+  await storage.putAccount(account);
+  const others = state.accounts.filter((a) => a.key !== account.key);
+  set({ accounts: [...others, account] });
+}
+
+function blankAccount(game: GameId, uid: string, timezone: number, lang: string): Account {
+  const now = Date.now();
+  return { key: accountKey(game, uid), game, uid, timezone, lang, records: [], createdAt: now, updatedAt: now };
+}
+
+/** Newest stored record id for a pool, used to stop incremental fetches early. */
+export function latestIdFor(game: GameId, uid: string, gachaTypes: string[]): string | undefined {
+  const acc = state.accounts.find((a) => a.key === accountKey(game, uid));
+  let best: string | undefined;
+  for (const r of acc?.records ?? []) {
+    if (gachaTypes.includes(r.gachaType) && (!best || compareId(r.id, best) > 0)) best = r.id;
+  }
+  return best;
+}
+
+export async function applyFetchResult(
+  parsed: ParsedGachaUrl,
+  url: string,
+  result: FetchResult,
+  lang: string,
+): Promise<{ account: Account; added: number } | undefined> {
+  if (!result.uid) return undefined;
+  const key = accountKey(parsed.game, result.uid);
+  const existing = state.accounts.find((a) => a.key === key);
+  const tz = result.timezone ?? existing?.timezone ?? guessTimezone(parsed.game, result.uid);
+  const base = existing ?? blankAccount(parsed.game, result.uid, tz, lang);
+  const { records, added } = mergeRecords(base.records, result.records);
+  const now = Date.now();
+  const account: Account = {
+    ...base,
+    timezone: tz,
+    region: result.region ?? base.region,
+    lang: base.lang || lang,
+    records,
+    updatedAt: now,
+    lastFetchedAt: now,
+    savedUrl: { url, savedAt: base.savedUrl?.url === url ? base.savedUrl.savedAt : now },
+  };
+  await save(account);
+  selectAccount(parsed.game, key);
+  return { account, added };
+}
+
+export async function applyImport(imported: ImportedAccount[]): Promise<{ accounts: number; added: number }> {
+  let added = 0;
+  const now = Date.now();
+  for (const imp of imported) {
+    const key = accountKey(imp.game, imp.uid);
+    const existing = state.accounts.find((a) => a.key === key);
+    const base = existing ?? blankAccount(imp.game, imp.uid, imp.timezone, imp.lang);
+    const merged = mergeRecords(base.records, imp.records);
+    added += merged.added;
+    await save({ ...base, records: merged.records, updatedAt: now, lastImportedAt: now });
+  }
+  const first = imported[0];
+  if (first) {
+    selectAccount(first.game, accountKey(first.game, first.uid));
+    setGame(first.game);
+  }
+  return { accounts: imported.length, added };
+}
+
+/** Restore from a cloud backup: merge every account, keeping the newest update timestamps. */
+export async function applyBackup(accounts: Account[]): Promise<number> {
+  let added = 0;
+  for (const incoming of accounts) {
+    const existing = state.accounts.find((a) => a.key === incoming.key);
+    if (!existing) {
+      await save(incoming);
+      added += incoming.records.length;
+      continue;
+    }
+    const merged = mergeRecords(existing.records, incoming.records);
+    added += merged.added;
+    await save({
+      ...existing,
+      records: merged.records,
+      updatedAt: Date.now(),
+      lastFetchedAt: Math.max(existing.lastFetchedAt ?? 0, incoming.lastFetchedAt ?? 0) || undefined,
+      lastImportedAt: Math.max(existing.lastImportedAt ?? 0, incoming.lastImportedAt ?? 0) || undefined,
+    });
+  }
+  return added;
+}
+
+export async function removeAccount(key: string): Promise<void> {
+  await storage.deleteAccount(key);
+  set({ accounts: state.accounts.filter((a) => a.key !== key) });
+}
+
+export async function renameAccount(key: string, nickname: string): Promise<void> {
+  const acc = state.accounts.find((a) => a.key === key);
+  if (acc) await save({ ...acc, nickname: nickname.trim() || undefined });
+}

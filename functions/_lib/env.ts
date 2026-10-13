@@ -1,0 +1,46 @@
+export interface Env {
+  ASSETS: Fetcher;
+  STATS_DB?: D1Database;
+  METADATA?: KVNamespace;
+  STATS_PEPPER?: string;
+  ALLOWED_ORIGINS?: string;
+}
+
+export function json(body: unknown, init: ResponseInit = {}): Response {
+  const headers = new Headers(init.headers);
+  headers.set('content-type', 'application/json; charset=utf-8');
+  if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
+  return new Response(JSON.stringify(body), { ...init, headers });
+}
+
+export function error(status: number, code: string): Response {
+  return json({ error: code }, { status });
+}
+
+/**
+ * Only our own pages (and explicitly configured origins) may use the API, so the gacha
+ * proxy can't be borrowed by third-party sites. Requests without an Origin header (curl,
+ * server-to-server) are allowed for GETs only.
+ */
+export function originAllowed(request: Request, env: Env): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return request.method === 'GET' || request.method === 'HEAD';
+  if (origin === new URL(request.url).origin) return true;
+  const extra = (env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return extra.includes(origin);
+}
+
+export async function readJson<T>(request: Request, maxBytes: number): Promise<T | undefined> {
+  const len = Number(request.headers.get('content-length') ?? '0');
+  if (len > maxBytes) return undefined;
+  const text = await request.text();
+  if (text.length > maxBytes) return undefined;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined;
+  }
+}

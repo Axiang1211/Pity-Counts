@@ -1,0 +1,47 @@
+name: Sync game metadata
+
+# Rebuilds public/metadata from upstream and, when it changed, publishes it to Cloudflare KV
+# (live immediately, no redeploy) and commits the refreshed static fallback.
+on:
+  schedule:
+    - cron: '17 3 * * *' # daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      METADATA_KV_ID: ${{ secrets.METADATA_KV_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run metadata:build
+      - name: Detect changes
+        id: diff
+        # Files always get a fresh updatedAt; only a changed content hash in the manifest counts.
+        run: |
+          if git diff -U0 -- public/metadata/manifest.json | grep -q '^[+-].*"hash"'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish to Cloudflare KV
+        if: steps.diff.outputs.changed == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        run: npm run metadata:publish
+      - name: Commit static fallback
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/metadata
+          git commit -m "chore(metadata): sync banner schedule and item map"
+          git push

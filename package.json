@@ -1,0 +1,33 @@
+{
+  "name": "pity-counts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "跨平台綜合抽卡記錄與數據分析網站 — Genshin Impact / Honkai: Star Rail / Zenless Zone Zero gacha tracker on Cloudflare Pages.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "wrangler pages dev dist",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "metadata:build": "node scripts/build-metadata.mjs",
+    "metadata:publish": "node scripts/publish-metadata.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply pity-counts-stats --local",
+    "db:migrate:remote": "wrangler d1 migrations apply pity-counts-stats --remote",
+    "deploy": "npm run build && wrangler pages deploy dist"
+  },
+  "dependencies": {
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261013.1",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^22.20.5",
+    "fake-indexeddb": "^6.2.5",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.4",
+    "vitest": "^3.2.7",
+    "wrangler": "^4.150.0"
+  }
+}

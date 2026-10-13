@@ -1,0 +1,28 @@
+# Cloudflare Pages project configuration.
+# Static assets come from `dist/` (Vite build); `functions/` becomes Pages Functions (Workers).
+name = "pity-counts"
+compatibility_date = "2026-09-01"
+pages_build_output_dir = "dist"
+
+[vars]
+# Public origin(s) allowed to call /api/* (comma separated). Leave empty to allow same-origin only.
+ALLOWED_ORIGINS = ""
+
+# Anonymous, aggregate-only statistics (see migrations/). Create with:
+#   npx wrangler d1 create pity-counts-stats
+# then paste the database_id below.
+[[d1_databases]]
+binding = "STATS_DB"
+database_name = "pity-counts-stats"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Hot-updatable game metadata (item map, banner history, pool rules). Create with:
+#   npx wrangler kv namespace create METADATA
+# then paste the id below. `npm run metadata:publish` uploads to it.
+[[kv_namespaces]]
+binding = "METADATA"
+id = "00000000000000000000000000000000"
+
+# Secrets (set with `npx wrangler pages secret put <NAME>`):
+#   STATS_PEPPER  — random string used to HMAC contributor ids before they touch D1.

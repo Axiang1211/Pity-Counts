@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-10-13T17:12:10.407Z",
+  "games": {
+    "hk4e": {
+      "file": "hk4e.json",
+      "hash": "5c64b4eaafdc",
+      "updatedAt": "2026-10-13T17:12:10.407Z"
+    },
+    "hkrpg": {
+      "file": "hkrpg.json",
+      "hash": "18761e005e52",
+      "updatedAt": "2026-10-13T17:12:10.407Z"
+    },
+    "nap": {
+      "file": "nap.json",
+      "hash": "748a494ec9dd",
+      "updatedAt": "2026-10-13T17:12:10.407Z"
+    }
+  }
+}

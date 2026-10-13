@@ -1,0 +1,187 @@
+import { DEFAULT_GAMES, type GameDefinition } from './games';
+import type { GachaRecord, GameId, ItemKind, MetaLang, PoolRule } from './types';
+
+/**
+ * Game metadata is deliberately *not* bundled with the site: it is served from
+ * `/api/metadata/*` (Cloudflare KV, falling back to the static copy under /metadata/)
+ * so new banners / characters can be published without redeploying.
+ */
+export interface MetaItem {
+  /** Rarity on the 3/4/5 scale. */
+  r: 3 | 4 | 5;
+  t: ItemKind;
+  n: Partial<Record<MetaLang, string>>;
+}
+
+export interface MetaBanner {
+  /** Raw gacha_type. */
+  g: string;
+  /** Start / end, RFC 3339 with offset (UTC+8 for official schedules). */
+  s: string;
+  e: string;
+  up5: string[];
+  up4: string[];
+  /** Game version label, e.g. "6.7". */
+  v?: string;
+}
+
+export interface GameMetadata {
+  schema: 1;
+  game: GameId;
+  updatedAt: string;
+  items: Record<string, MetaItem>;
+  banners: MetaBanner[];
+  /** Optional rule overrides so pity / rate tuning can be hot-updated too. */
+  pools?: PoolRule[];
+}
+
+export interface MetadataManifest {
+  schema: 1;
+  updatedAt: string;
+  games: Partial<Record<GameId, { file: string; hash: string; updatedAt: string }>>;
+}
+
+const BANNER_EDGE_TOLERANCE_MS = 12 * 3600 * 1000;
+
+interface ParsedBanner extends MetaBanner {
+  start: number;
+  end: number;
+}
+
+/** Runtime index built from one game's metadata. */
+export class MetadataIndex {
+  readonly game: GameId;
+  readonly definition: GameDefinition;
+  private readonly items: Record<string, MetaItem>;
+  private readonly banners: Map<string, ParsedBanner[]>;
+  private readonly nameIndex = new Map<string, string>();
+  readonly lastBannerEnd: number;
+
+  constructor(game: GameId, meta?: GameMetadata) {
+    this.game = game;
+    const base = DEFAULT_GAMES[game];
+    this.definition = meta?.pools?.length ? { ...base, pools: meta.pools } : base;
+    this.items = meta?.items ?? {};
+    this.banners = new Map();
+    let lastEnd = 0;
+    for (const b of meta?.banners ?? []) {
+      const parsed: ParsedBanner = { ...b, start: Date.parse(b.s), end: Date.parse(b.e) };
+      if (Number.isNaN(parsed.start) || Number.isNaN(parsed.end)) continue;
+      const list = this.banners.get(b.g) ?? [];
+      list.push(parsed);
+      this.banners.set(b.g, list);
+      // Permanent banners end in 9999; they don't tell us how fresh the schedule is.
+      if (b.up5.length && parsed.end < 253402300799000) lastEnd = Math.max(lastEnd, parsed.end);
+    }
+    for (const list of this.banners.values()) list.sort((a, b) => a.start - b.start);
+    this.lastBannerEnd = lastEnd;
+    for (const [id, item] of Object.entries(this.items)) {
+      for (const name of Object.values(item.n)) {
+        if (name && !this.nameIndex.has(name)) this.nameIndex.set(name, id);
+      }
+    }
+  }
+
+  get hasData(): boolean {
+    return Object.keys(this.items).length > 0;
+  }
+
+  item(itemId: string): MetaItem | undefined {
+    return this.items[itemId];
+  }
+
+  /** Genshin's API historically omits item_id; UIGF v4 requires it, so look it up by name. */
+  itemIdByName(name: string): string | undefined {
+    return this.nameIndex.get(name);
+  }
+
+  displayName(record: Pick<GachaRecord, 'itemId' | 'name'>, lang: MetaLang): string {
+    const item = record.itemId ? this.items[record.itemId] : undefined;
+    return item?.n[lang] || item?.n.en || record.name || (record.itemId ? `#${record.itemId}` : '?');
+  }
+
+  /**
+   * Was this 5★ (or 4★) the featured item of the banner it was pulled from?
+   * Returns `undefined` when the banner schedule doesn't cover the pull (metadata outdated).
+   */
+  isFeatured(record: GachaRecord, timezone: number): boolean | undefined {
+    const list = this.banners.get(record.gachaType);
+    if (!list?.length) return undefined;
+    const at = recordEpoch(record.time, timezone);
+    const key = record.rank === 5 ? 'up5' : 'up4';
+    const exact = list.filter((b) => at >= b.start && at <= b.end);
+    if (exact.some((b) => b[key].includes(record.itemId))) return true;
+    // Global servers start second-half banners at 18:00 *server* time, while the schedule is
+    // stored in UTC+8, so allow neighbouring banners near a boundary.
+    const near = list.filter(
+      (b) => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS,
+    );
+    if (near.some((b) => b[key].includes(record.itemId))) return true;
+    if (exact.length || near.length) {
+      const featuredKnown = [...exact, ...near].some((b) => b[key].length > 0);
+      return featuredKnown ? false : undefined;
+    }
+    return undefined;
+  }
+}
+
+/** Convert a server-local "YYYY-MM-DD HH:mm:ss" into epoch ms using the account timezone. */
+export function recordEpoch(time: string, timezone: number): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(time);
+  if (!m) return Number.NaN;
+  const [, y, mo, d, h, mi, s] = m.map(Number) as unknown as number[];
+  return Date.UTC(y!, mo! - 1, d!, h!, mi!, s!) - timezone * 3600 * 1000;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loading with a versioned local cache (localStorage) so repeat visits work offline and
+// don't re-download unchanged files.
+
+const CACHE_PREFIX = 'pc.meta.';
+
+/** KV-backed API first, then the static copy (also what `npm run dev` serves). */
+function metadataBases(): string[] {
+  const configured = (import.meta.env?.VITE_METADATA_BASE as string | undefined)?.trim();
+  return configured ? [configured.replace(/\/$/, '')] : ['/api/metadata', '/metadata'];
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+function readCache(game: GameId): { hash: string; data: GameMetadata } | undefined {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + game);
+    return raw ? JSON.parse(raw) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCache(game: GameId, hash: string, data: GameMetadata): void {
+  try {
+    localStorage.setItem(CACHE_PREFIX + game, JSON.stringify({ hash, data }));
+  } catch {
+    // Quota exceeded or storage disabled: metadata will simply be re-downloaded next time.
+  }
+}
+
+export async function loadMetadata(game: GameId): Promise<MetadataIndex> {
+  const cached = readCache(game);
+  for (const base of metadataBases()) {
+    try {
+      const manifest = await fetchJson<MetadataManifest>(`${base}/manifest.json`);
+      const entry = manifest.games[game];
+      if (!entry) break;
+      if (cached && cached.hash === entry.hash) return new MetadataIndex(game, cached.data);
+      const data = await fetchJson<GameMetadata>(`${base}/${entry.file}?v=${entry.hash}`);
+      writeCache(game, entry.hash, data);
+      return new MetadataIndex(game, data);
+    } catch (err) {
+      console.warn(`[metadata] ${base} unavailable`, err);
+    }
+  }
+  return new MetadataIndex(game, cached?.data);
+}
