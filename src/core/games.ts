@@ -148,3 +148,6 @@ export function guessTimezone(game: GameId, uid: string): number {
   if (head === '7') return 1;
   return 8;
 }
+
+/** Premium currency per pull: Primogems, Stellar Jade and Polychromes all cost 160. */
+export const PULL_COST = 160;

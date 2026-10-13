@@ -51,6 +51,57 @@ describe('analysePool', () => {
     expect(a.pullsPerFeatured).toBeNull();
   });
 
+  it('builds history rows with per-rarity pity, outcomes and kinds', () => {
+    const meta = testMeta('hk4e', {
+      items: {
+        '10000003': { r: 5, t: 'character', n: { en: 'Jean' } },
+        '10000052': { r: 5, t: 'character', n: { en: 'Raiden Shogun' } },
+        '1402': { r: 4, t: 'character', n: { en: 'Fischl' } },
+        '1403': { r: 4, t: 'character', n: { en: 'Xingqiu' } },
+        '11401': { r: 4, t: 'weapon', n: { en: 'Favonius Sword' } },
+      },
+      banners: [
+        { g: '301', s: '2024-01-01T06:00:00+08:00', e: '2024-01-21T14:59:59+08:00', up5: ['10000052'], up4: ['1402'] },
+      ],
+    });
+    const t = '2024-01-05 10:00:00';
+    const records = sortRecords([
+      ...pulls('301', 8, { rank: 4, itemId: '11401', itemType: 'Weapon' }, t), // 4★ lost (weapon)
+      ...pulls('301', 9, { rank: 4, itemId: '1403', itemType: 'Character' }, t), // 4★ guaranteed (off-banner char still counts)
+      ...pulls('301', 2, { rank: 4, itemId: '1402', itemType: 'Character' }, t), // 4★ won
+      ...pulls('301', 40, { rank: 5, itemId: '10000003', itemType: 'Character' }, t), // 5★ lost
+    ]);
+    const a = analysePool(rule301, records, meta, 8);
+    const special = a.history.filter((h) => h.record.rank >= 4);
+    expect(special.map((h) => [h.roll, h.pity, h.kind, h.outcome])).toEqual([
+      [9, 9, 'weapon', 'lost'],
+      [19, 10, 'character', 'guaranteed'],
+      [22, 3, 'character', 'won'],
+      [63, 63, 'character', 'lost'],
+    ]);
+    expect(a.history).toHaveLength(63);
+    expect(a.history.filter((h) => h.record.rank === 3).every((h) => h.pity === 1 && h.outcome === 'none')).toBe(true);
+    expect(a.four).toMatchObject({ count: 3, wins: 1, losses: 1, guaranteedHits: 1 });
+    expect(a.four.characters).toEqual({ count: 2, avgPity: 6.5 });
+    expect(a.four.weapons).toEqual({ count: 1, avgPity: 9 });
+    expect(a.five).toMatchObject({ count: 1, avgPity: 63, wins: 0, losses: 1 });
+    expect(a.guaranteeNext).toBe(true);
+  });
+
+  it('resets 4★ pity on a 5★', () => {
+    const records = [...pulls('200', 4, { rank: 5, itemId: '10000003' }), ...pulls('200', 2, { rank: 4 })];
+    const a = analysePool(rule200, records, testMeta('hk4e'), 8);
+    expect(a.history.at(-1)!.pity).toBe(3);
+    expect(a.history.at(-1)!.outcome).toBe('none');
+  });
+
+  it('lists the banners running at a pull', () => {
+    const meta = testMeta('hk4e');
+    const r = rec({ gachaType: '400', rank: 5, itemId: '10000052', time: '2024-01-10 12:00:00' });
+    expect(meta.bannersAt(r, 8).flatMap((b) => b.up5).sort()).toEqual(['10000002', '10000052']);
+    expect(meta.bannersAt({ ...r, time: '2030-01-01 00:00:00' }, 8)).toEqual([]);
+  });
+
   it('accepts a featured pull just past a banner edge (global server timezones)', () => {
     const meta = testMeta('hk4e');
     // America server (UTC-5): 2024-01-21 03:00 local = 2024-01-21 16:00 UTC+8, between banners.

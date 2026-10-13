@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
  * Path-based routes (/privacy, /import, …). The Worker serves index.html for any path, so these
  * are real, shareable URLs. Old hash links (/#/about, /#/guide) are upgraded on load.
  */
-export type Route = 'dashboard' | 'import' | 'guide' | 'settings' | 'about' | 'privacy' | 'terms';
+export type Route = 'dashboard' | 'import' | 'guide' | 'settings' | 'about' | 'privacy' | 'terms' | 'history';
 
 const PATHS: Record<Route, string> = {
   dashboard: '/',
@@ -14,6 +14,7 @@ const PATHS: Record<Route, string> = {
   about: '/about',
   privacy: '/privacy',
   terms: '/terms',
+  history: '/history',
 };
 
 /** Alternative spellings that still resolve. */
@@ -24,6 +25,7 @@ const NAV_EVENT = 'pc:navigate';
 function resolve(segment: string): Route | undefined {
   const s = segment.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (s === '') return 'dashboard';
+  if (/^history\/\d{1,4}$/.test(s)) return 'history';
   if (s in ALIASES) return ALIASES[s];
   return (Object.keys(PATHS) as Route[]).find((r) => r !== 'dashboard' && PATHS[r] === `/${s}`);
 }
@@ -36,6 +38,15 @@ function current(): Route {
   return resolve(location.pathname) ?? 'dashboard';
 }
 
+/** Pool id of /history/:poolId. */
+export function historyPool(): string | undefined {
+  return /^\/history\/(\d{1,4})\/?$/.exec(location.pathname)?.[1];
+}
+
+export function historyHref(poolId: string): string {
+  return `/history/${poolId}`;
+}
+
 /** Rewrite legacy (#/guide) and alias (/tos) URLs to the canonical path without reloading. */
 export function normaliseLocation(): void {
   const legacy = /^#\/([\w-]*)/.exec(location.hash);
@@ -44,6 +55,7 @@ export function normaliseLocation(): void {
     return;
   }
   const route = resolve(location.pathname) ?? 'dashboard';
+  if (route === 'history') return;
   if (PATHS[route] !== location.pathname) history.replaceState(null, '', PATHS[route] + location.search);
 }
 
@@ -51,8 +63,8 @@ export function href(route: Route): string {
   return PATHS[route];
 }
 
-export function navigate(route: Route): void {
-  if (location.pathname !== PATHS[route]) history.pushState(null, '', PATHS[route]);
+export function navigate(route: Route, path = PATHS[route]): void {
+  if (location.pathname !== path) history.pushState(null, '', path);
   window.dispatchEvent(new Event(NAV_EVENT));
 }
 
@@ -64,17 +76,18 @@ function onClick(e: MouseEvent): void {
   const route = routeForPath(a.pathname);
   if (!route) return;
   e.preventDefault();
-  navigate(route);
+  navigate(route, a.pathname);
 }
 
 export function useRoute(): Route {
-  const [route, setRoute] = useState(() => {
+  // Track the path too, so moving between two /history/:poolId pages re-renders.
+  const [state, setState] = useState(() => {
     normaliseLocation();
-    return current();
+    return { route: current(), path: location.pathname };
   });
   useEffect(() => {
     const update = () => {
-      setRoute(current());
+      setState({ route: current(), path: location.pathname });
       window.scrollTo(0, 0);
     };
     window.addEventListener(NAV_EVENT, update);
@@ -86,5 +99,5 @@ export function useRoute(): Route {
       document.removeEventListener('click', onClick);
     };
   }, []);
-  return route;
+  return state.route;
 }
