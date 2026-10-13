@@ -1,5 +1,5 @@
 {
   "version": 1,
   "include": ["/*"],
-  "exclude": ["/assets/*", "/metadata/*", "/scripts/*", "/brand/*", "/favicon.svg", "/site.webmanifest"]
+  "exclude": ["/assets/*", "/metadata/*", "/scripts/*", "/brand/*", "/favicon.ico", "/site.webmanifest"]
 }

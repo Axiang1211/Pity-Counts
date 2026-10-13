@@ -8,7 +8,7 @@ export function AboutPage() {
   useLocale();
   return (
     <div class="page prose">
-      <img class="hero-logo" src="/brand/logo.svg" width="128" height="128" alt="Pity Counts" />
+      <img class="hero-logo" src="/brand/logo-256.webp" srcset="/brand/logo-512.webp 2x" width="160" height="160" alt="Pity Counts" />
       <h1>{t('about.title')}</h1>
       <p>{t('about.intro')}</p>
 

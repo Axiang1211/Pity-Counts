@@ -39,7 +39,7 @@ export function ShareDialog(props: {
   useEffect(() => {
     const img = new Image();
     img.onload = () => setLogo(img);
-    img.src = '/brand/logo.svg';
+    img.src = '/brand/logo-512.webp';
   }, []);
 
   useEffect(() => {

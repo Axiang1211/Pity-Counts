@@ -44,7 +44,7 @@ export function Dashboard() {
   if (!account || !analysis || !luck) {
     return (
       <section class="empty-state card">
-        <img class="hero-logo" src="/brand/logo.svg" width="112" height="112" alt="" />
+        <img class="hero-logo" src="/brand/logo-256.webp" srcset="/brand/logo-512.webp 2x" width="140" height="140" alt="" />
         <h1>{t('dashboard.emptyTitle', { game: t(`game.${game}`) })}</h1>
         <p>{t('dashboard.emptyBody')}</p>
         <div class="button-row">

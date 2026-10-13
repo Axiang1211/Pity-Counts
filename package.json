@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "metadata:build": "node scripts/build-metadata.mjs",
-    "metadata:publish": "node scripts/publish-metadata.mjs"
+    "metadata:publish": "node scripts/publish-metadata.mjs",
+    "brand:build": "node scripts/build-brand.mjs"
   },
   "dependencies": {
     "preact": "^10.29.8"
@@ -22,6 +23,7 @@
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^22.20.5",
     "fake-indexeddb": "^6.2.5",
+    "playwright-core": "^1.56.1",
     "typescript": "~5.9.3",
     "vite": "^6.4.4",
     "vitest": "^3.2.7",

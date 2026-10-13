@@ -57,3 +57,4 @@ npm run build && npm run preview   # http://127.0.0.1:8788
 
 - [UIGF-org](https://uigf.org) — 統一可交換抽卡紀錄標準。
 - [lgou2w/HoYo.Gacha](https://github.com/lgou2w/HoYo.Gacha)（MIT）— 卡池排程與物品 ID 元數據來源，詳見 `public/metadata/NOTICE.md`。
+- Logo：Dreamsworld 吉祥物（取自 dreamsworldWEB 專案）＋抽卡元素，原始檔在 `brand-src/`，`npm run brand:build` 產生 `public/brand/` 所有尺寸。
