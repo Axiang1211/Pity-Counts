@@ -69,9 +69,9 @@ GitHub 存放庫 → **Settings → Actions → General → Workflow permissions
 ### B. Google 雲端硬碟加密備份
 
 1. [Google Cloud Console](https://console.cloud.google.com/) → 建立專案 → 啟用 **Google Drive API**。
-2. OAuth 同意畫面：選「外部」，範圍加入 `.../auth/drive.appdata`，發布為「正式版」。
+2. OAuth 同意畫面（Google Auth Platform）：選「外部」；品牌頁的首頁填 `https://www.pitycounts.app.dreamsworld.top`、隱私權政策填 `https://www.pitycounts.app.dreamsworld.top/privacy`、服務條款填 `https://www.pitycounts.app.dreamsworld.top/terms`、授權網域填 `dreamsworld.top`；資料存取加入 `.../auth/drive.appdata`；最後發布為「正式版」。
 3. 憑證 → OAuth 用戶端 ID → 選「網頁應用程式」→ 已授權的 JavaScript 來源填 `https://www.pitycounts.app.dreamsworld.top`。
-4. Worker → **設定 → 建置（Build）→ 變數和密碼**，新增 `VITE_GOOGLE_CLIENT_ID` = 用戶端 ID，然後重新部署。
+4. 把用戶端 ID 填進 `src/config.ts` 的 `GOOGLE_CLIENT_ID`（用戶端 ID 是公開資訊，可以放在程式碼中）並推送；或在 Worker → **設定 → 建置 → 變數和密碼** 新增 `VITE_GOOGLE_CLIENT_ID` 後重新部署。
 
 ### C. 其他建置變數（設定 → 建置 → 變數和密碼，改完需重新部署）
 
