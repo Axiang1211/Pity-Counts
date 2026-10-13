@@ -895,3 +895,29 @@ details summary {
   gap: 8px;
   flex-wrap: wrap;
 }
+.drive-status {
+  margin: 0 0 12px;
+}
+.sync-prompt {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sync-prompt p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+.sync-anomaly {
+  margin-bottom: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.sync-table td {
+  white-space: normal;
+}
+.sync-ok {
+  color: var(--success);
+  font-weight: 600;
+}

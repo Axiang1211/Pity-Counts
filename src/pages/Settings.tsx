@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
 import { DecryptError } from '../core/crypto';
-import { downloadBackup, signOut, uploadBackup } from '../core/drive';
+import { downloadBackup, driveStatus, signOut, uploadBackup } from '../core/drive';
 import { lastUpdate } from '../core/staleness';
 import { formatDate, formatNumber, LOCALES, setLocale, t, useLocale } from '../i18n';
-import { applyBackup, ensureGlobalStats, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
+import { DriveSync } from '../components/DriveSync';
+import { applyBackup, ensureGlobalStats, getState, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
 
 /** The user closed the Google popup or a prompt: not an error worth a toast. */
 function isCancel(err: unknown): boolean {
@@ -19,6 +20,7 @@ export function SettingsPage() {
   const statsAvailable = useStore((s) => s.statsAvailable);
   const game = useStore((s) => s.game);
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
+  const [drive, setDrive] = useState(driveStatus);
 
   useEffect(() => {
     if (config.statsEnabled) void ensureGlobalStats(game);
@@ -27,12 +29,18 @@ export function SettingsPage() {
   const backup = async () => {
     setBusy('up');
     try {
-      const info = await uploadBackup(accounts);
+      // Merge whatever is already in the cloud first, so backing up from an empty or
+      // outdated browser can never shrink the cloud copy.
+      const cloud = await downloadBackup(() => prompt(t('drive.legacyPrompt')));
+      if (cloud) await applyBackup(cloud.accounts);
+      const info = await uploadBackup(getState().accounts);
       toast('success', t('drive.uploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
     } catch (err) {
-      if (!isCancel(err)) toast('error', t('drive.error', { msg: (err as Error).message }), 8000);
+      if (isCancel(err)) return;
+      toast('error', err instanceof DecryptError ? t('drive.wrongPass') : t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
+      setDrive(driveStatus());
     }
   };
 
@@ -48,7 +56,14 @@ export function SettingsPage() {
       toast('error', err instanceof DecryptError ? t('drive.wrongPass') : t('drive.error', { msg: (err as Error).message }), 8000);
     } finally {
       setBusy(null);
+      setDrive(driveStatus());
     }
+  };
+
+  const disconnect = async () => {
+    await signOut();
+    setDrive(driveStatus());
+    toast('info', t('drive.signedOut'));
   };
 
   return (
@@ -69,6 +84,12 @@ export function SettingsPage() {
       <section class="card" aria-labelledby="drive-title">
         <h2 id="drive-title" class="card-title">{t('drive.title')}</h2>
         <p>{t('drive.body')}</p>
+        {config.googleClientId && drive.connected && (
+          <p class="chip chip-accent drive-status">
+            {t('drive.connected')}
+            {drive.lastBackup && ` · ${t('drive.lastBackup', { date: formatDate(Date.parse(drive.lastBackup)) })}`}
+          </p>
+        )}
         {config.googleClientId ? (
           <div class="button-row">
             <button type="button" class="button button-primary" disabled={!!busy || !accounts.length} onClick={backup}>
@@ -77,14 +98,18 @@ export function SettingsPage() {
             <button type="button" class="button" disabled={!!busy} onClick={restore}>
               {busy === 'down' ? t('common.working') : t('drive.restore')}
             </button>
-            <button type="button" class="link-button" onClick={() => void signOut().then(() => toast('info', t('drive.signedOut')))}>
-              {t('drive.signOut')}
-            </button>
+            {drive.connected && (
+              <button type="button" class="link-button" onClick={disconnect}>
+                {t('drive.signOut')}
+              </button>
+            )}
           </div>
         ) : (
           <p class="notice small">{t('drive.notConfigured')}</p>
         )}
       </section>
+
+      <DriveSync />
 
       {config.statsEnabled && statsAvailable && (
         <section class="card" aria-labelledby="stats-title">

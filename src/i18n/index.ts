@@ -85,6 +85,12 @@ export function formatNumber(n: number, digits = 0): string {
   return n.toLocaleString(current, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${formatNumber(n)} B`;
+  if (n < 1024 ** 2) return `${formatNumber(n / 1024, 1)} KB`;
+  return `${formatNumber(n / 1024 ** 2, 2)} MB`;
+}
+
 export function formatPercent(ratio: number, digits = 1): string {
   return `${formatNumber(ratio * 100, digits)}%`;
 }

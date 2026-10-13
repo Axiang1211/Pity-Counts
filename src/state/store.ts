@@ -241,7 +241,8 @@ export async function applyBackup(accounts: Account[]): Promise<number> {
     await save({
       ...existing,
       records: merged.records,
-      updatedAt: Date.now(),
+      // Unchanged data keeps its timestamp so the cloud comparison doesn't call it "newer".
+      updatedAt: merged.added ? Date.now() : existing.updatedAt,
       lastFetchedAt: Math.max(existing.lastFetchedAt ?? 0, incoming.lastFetchedAt ?? 0) || undefined,
       lastImportedAt: Math.max(existing.lastImportedAt ?? 0, incoming.lastImportedAt ?? 0) || undefined,
     });

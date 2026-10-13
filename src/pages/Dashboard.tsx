@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { AccountBar } from '../components/AccountBar';
+import { DriveSync } from '../components/DriveSync';
 import { ExportPanel } from '../components/ExportPanel';
 import { Highlights } from '../components/Highlights';
 import { LuckCard } from '../components/LuckCard';
@@ -84,6 +85,7 @@ export function Dashboard() {
         </div>
       </div>
       <StalenessBanner account={account} />
+      <DriveSync />
       {metaStale && <p class="notice small">{t('dashboard.metaStale')}</p>}
 
       <section class="summary-grid" aria-label={t('summary.label')}>

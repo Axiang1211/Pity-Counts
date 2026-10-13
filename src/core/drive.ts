@@ -1,5 +1,6 @@
 import { config } from '../config';
 import { decryptJson, type EncryptedEnvelope } from './crypto';
+import type { Snapshot } from './sync';
 import type { Account } from './types';
 import { APP_VERSION } from './uigf';
 
@@ -27,7 +28,11 @@ export interface BackupInfo {
   id: string;
   modifiedTime: string;
   size?: string;
+  /** Written on upload so the cloud side can be compared without downloading the file. */
+  appProperties?: { records?: string; accounts?: string; createdAt?: string };
 }
+
+const FILE_FIELDS = 'id,modifiedTime,size,appProperties';
 
 interface TokenClient {
   requestAccessToken(overrides?: { prompt?: string }): void;
@@ -73,6 +78,35 @@ function loadGis(): Promise<GoogleOAuth2> {
 
 let cachedToken: { value: string; expiresAt: number } | undefined;
 
+/**
+ * Remembered on this device so the UI can show "connected" (and the disconnect button) only
+ * after the player has actually authorized Google. The access token itself is never stored.
+ */
+export interface DriveStatus {
+  connected: boolean;
+  /** RFC 3339 modifiedTime of the last backup made from this device. */
+  lastBackup?: string;
+}
+
+const STATUS_KEY = 'pc.drive';
+
+export function driveStatus(): DriveStatus {
+  try {
+    return { connected: false, ...(JSON.parse(localStorage.getItem(STATUS_KEY) ?? '{}') as Partial<DriveStatus>) };
+  } catch {
+    return { connected: false };
+  }
+}
+
+function saveStatus(patch: Partial<DriveStatus> | null): void {
+  try {
+    if (patch === null) localStorage.removeItem(STATUS_KEY);
+    else localStorage.setItem(STATUS_KEY, JSON.stringify({ ...driveStatus(), ...patch }));
+  } catch {
+    // Storage unavailable: the status just won't persist across reloads.
+  }
+}
+
 export async function getAccessToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   const clientId = googleClientId();
@@ -85,6 +119,7 @@ export async function getAccessToken(): Promise<string> {
       callback: (resp) => {
         if (!resp.access_token) return reject(new Error(resp.error ?? 'oauth-failed'));
         cachedToken = { value: resp.access_token, expiresAt: Date.now() + (resp.expires_in ?? 3600) * 1000 };
+        saveStatus({ connected: true });
         resolve(resp.access_token);
       },
       error_callback: (err) => reject(new Error(err.type || 'oauth-failed')),
@@ -93,7 +128,14 @@ export async function getAccessToken(): Promise<string> {
   });
 }
 
+/** True while an access token from this visit is still usable (no popup needed). */
+export function hasValidToken(): boolean {
+  return !!cachedToken && cachedToken.expiresAt > Date.now() + 60_000;
+}
+
+/** Forget the connection on this device and revoke the token if we still hold one. */
 export async function signOut(): Promise<void> {
+  saveStatus(null);
   if (!cachedToken) return;
   const token = cachedToken.value;
   cachedToken = undefined;
@@ -112,7 +154,7 @@ export async function findBackup(token: string): Promise<BackupInfo | undefined>
   const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`);
   const res = await driveFetch(
     token,
-    `${API}/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime,size)&orderBy=modifiedTime desc`,
+    `${API}/files?spaces=appDataFolder&q=${q}&fields=files(${FILE_FIELDS})&orderBy=modifiedTime desc`,
   );
   const body = (await res.json()) as { files: BackupInfo[] };
   return body.files[0];
@@ -123,30 +165,48 @@ function sanitise(accounts: Account[]): Account[] {
   return accounts.map(({ savedUrl: _drop, ...rest }) => rest);
 }
 
+/** Exactly what a backup uploads (also used to measure the local side's size). */
+export function backupJson(accounts: Account[], createdAt = Date.now()): string {
+  const payload: BackupPayload = { app: 'pity-counts', version: APP_VERSION, createdAt, accounts: sanitise(accounts) };
+  return JSON.stringify(payload);
+}
+
 export async function uploadBackup(accounts: Account[]): Promise<BackupInfo> {
   const token = await getAccessToken();
-  const payload: BackupPayload = { app: 'pity-counts', version: APP_VERSION, createdAt: Date.now(), accounts: sanitise(accounts) };
-  const body = JSON.stringify(payload);
+  const createdAt = Date.now();
+  const body = backupJson(accounts, createdAt);
   const existing = await findBackup(token);
-  if (existing) {
-    const res = await driveFetch(token, `${UPLOAD}/files/${existing.id}?uploadType=media&fields=id,modifiedTime,size`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-    return (await res.json()) as BackupInfo;
-  }
+  const appProperties = {
+    records: String(accounts.reduce((n, a) => n + a.records.length, 0)),
+    accounts: String(accounts.length),
+    createdAt: String(createdAt),
+  };
+  // Multipart (metadata + content) for both create and update, so appProperties stay current.
+  const metadata = existing
+    ? { appProperties }
+    : { name: FILE_NAME, parents: ['appDataFolder'], mimeType: 'application/json', appProperties };
   const boundary = `pc-${crypto.randomUUID()}`;
-  const metadata = { name: FILE_NAME, parents: ['appDataFolder'], mimeType: 'application/json' };
   const multipart =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
     `--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
-  const res = await driveFetch(token, `${UPLOAD}/files?uploadType=multipart&fields=id,modifiedTime,size`, {
-    method: 'POST',
+  const url = existing
+    ? `${UPLOAD}/files/${existing.id}?uploadType=multipart&fields=${FILE_FIELDS}`
+    : `${UPLOAD}/files?uploadType=multipart&fields=${FILE_FIELDS}`;
+  const res = await driveFetch(token, url, {
+    method: existing ? 'PATCH' : 'POST',
     headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
     body: multipart,
   });
-  return (await res.json()) as BackupInfo;
+  return recordBackup((await res.json()) as BackupInfo);
+}
+
+/** Fired after every successful upload so comparison views can refresh. */
+export const DRIVE_CHANGED = 'pc:drive-changed';
+
+function recordBackup(info: BackupInfo): BackupInfo {
+  saveStatus({ connected: true, lastBackup: info.modifiedTime });
+  window.dispatchEvent(new Event(DRIVE_CHANGED));
+  return info;
 }
 
 function isEnvelope(value: unknown): value is EncryptedEnvelope {
@@ -172,4 +232,24 @@ export async function downloadBackup(
   }
   if (payload.app !== 'pity-counts' || !Array.isArray(payload.accounts)) throw new Error('backup-invalid');
   return payload;
+}
+
+/** Describe the cloud backup for comparison; undefined when there is none yet. */
+export async function cloudSnapshot(): Promise<Snapshot | undefined> {
+  const token = await getAccessToken();
+  const info = await findBackup(token);
+  if (!info) return undefined;
+  const props = info.appProperties ?? {};
+  let records: number | null = props.records !== undefined ? Number(props.records) : null;
+  let accounts: number | null = props.accounts !== undefined ? Number(props.accounts) : null;
+  if (records === null) {
+    // Backups made before appProperties existed: read the file to count.
+    const body = (await (await driveFetch(token, `${API}/files/${info.id}?alt=media`)).json()) as unknown;
+    if (!isEnvelope(body) && Array.isArray((body as BackupPayload).accounts)) {
+      const list = (body as BackupPayload).accounts;
+      records = list.reduce((n, a) => n + a.records.length, 0);
+      accounts = list.length;
+    }
+  }
+  return { updatedAt: Date.parse(info.modifiedTime), bytes: Number(info.size ?? 0), records, accounts };
 }

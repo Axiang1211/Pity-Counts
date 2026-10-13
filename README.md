@@ -23,7 +23,8 @@
 | 出金平均抽數與成本 | ✅ 平均出金、每個 UP 花費（對照模型期望值） | `src/core/pity.ts`、`probability.ts` |
 | 歐非評級與分佈圖 | ✅ 機率模型百分位（Stouffer 合併）、全站比較、出金直方圖 | `src/core/probability.ts`、`components/PityHistogram.tsx` |
 | 遊戲主題配色、RWD、一鍵分享圖 | ✅ 1080×1920 限動尺寸，支援系統分享面板 | `src/styles.css`、`src/core/share.ts` |
-| Google Drive 備份 | ✅ 一鍵登入 Google 即備份，`drive.appdata` 範圍（僅本站隱藏資料夾） | `src/core/drive.ts` |
+| Google Drive 備份 | ✅ 一鍵登入 Google 即備份，`drive.appdata` 範圍（僅本站隱藏資料夾）；備份前先合併雲端紀錄，永不刪資料 | `src/core/drive.ts` |
+| 本機／雲端比對 | ✅ 日期、大小、筆數並標示較新/較舊、較大/較小；「最新卻明顯較少」會警告異常 | `src/core/sync.ts`、`components/DriveSync.tsx` |
 | D1 匿名統計 | ✅ 自願參與、只上傳彙總數字、UID 雜湊再 HMAC；資料表與金鑰自動建立 | `functions/api/stats.ts` |
 | 非 www 自動跳轉 www | ✅ 301（POST 用 308），保留路徑與參數 | `functions/_middleware.ts`、`worker/index.ts` |
 | i18n（zh-TW / zh-CN / en） | ✅ 自動偵測＋手動切換，測試確保三語 key 一致 | `src/i18n/` |
