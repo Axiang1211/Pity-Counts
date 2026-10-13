@@ -1,3 +1,4 @@
+import { config } from '../config';
 import { decryptJson, encryptJson, type EncryptedEnvelope } from './crypto';
 import type { Account } from './types';
 import { APP_VERSION } from './uigf';
@@ -47,7 +48,7 @@ declare global {
 }
 
 export function googleClientId(): string | undefined {
-  return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || undefined;
+  return config.googleClientId || undefined;
 }
 
 let gisPromise: Promise<GoogleOAuth2> | undefined;
