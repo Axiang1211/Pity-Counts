@@ -12,6 +12,8 @@ const env = import.meta.env;
 const GOOGLE_CLIENT_ID = '';
 
 export const config = {
+  /** Operator contact shown on /about, /privacy and /terms. */
+  contactEmail: 'axianggaming1211@gmail.com',
   /** Public URL printed on share images. */
   siteUrl: (env.VITE_SITE_URL as string | undefined) || 'www.pitycounts.app.dreamsworld.top',
   /** Google OAuth client id for Drive backups; the feature hides itself when unset. */

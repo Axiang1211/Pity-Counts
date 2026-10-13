@@ -1,4 +1,5 @@
 import { href } from '../components/router';
+import { ContactSection } from '../components/ContactSection';
 import { t, useLocale } from '../i18n';
 
 export const TERMS_UPDATED = '2026-10-13';
@@ -31,6 +32,7 @@ export function TermsPage() {
           </ul>
         </section>
       ))}
+      <ContactSection />
     </div>
   );
 }

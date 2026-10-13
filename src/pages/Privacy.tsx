@@ -1,3 +1,4 @@
+import { ContactSection } from '../components/ContactSection';
 import { t, useLocale } from '../i18n';
 
 const GOOGLE_POLICY = 'https://developers.google.com/terms/api-services-user-data-policy';
@@ -46,7 +47,9 @@ export function PrivacyPage() {
 
       <h2>{t('privacy.changes.title')}</h2>
       <p>{t('privacy.changes.body')}</p>
+      <p>{t('privacy.contact')}</p>
 
+      <ContactSection />
     </div>
   );
 }

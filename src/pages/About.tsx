@@ -1,4 +1,5 @@
 import { href } from '../components/router';
+import { ContactSection } from '../components/ContactSection';
 import { t, useLocale } from '../i18n';
 
 const FEATURES = 6;
@@ -42,6 +43,7 @@ export function AboutPage() {
 
       <h2>{t('about.disclaimerTitle')}</h2>
       <p>{t('about.disclaimer')}</p>
+      <ContactSection />
     </div>
   );
 }
