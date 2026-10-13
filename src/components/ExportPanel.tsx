@@ -3,6 +3,7 @@ import type { Account, GameId } from '../core/types';
 import { exportLegacy, exportUigfV4, type ExportWarnings } from '../core/uigf';
 import { t } from '../i18n';
 import { toast } from '../state/store';
+import { downloadBlob } from '../core/share';
 import { downloadJson, stamp } from './download';
 
 function report(w: ExportWarnings) {
@@ -26,6 +27,15 @@ export function ExportPanel(props: {
     downloadJson(json, `UIGF_all_${stamp()}.json`);
     report(warnings);
   };
+  const exportExcelFile = async () => {
+    const { exportExcel } = await import('../core/excel');
+    const bytes = exportExcel(account, metas[account.game]);
+    downloadBlob(
+      new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `PityCounts_${account.game}_${account.uid}_${stamp()}.xlsx`,
+    );
+    toast('success', t('export.done'));
+  };
   const exportOld = () => {
     const { json, warnings } = exportLegacy(account, metas[account.game]);
     const prefix = account.game === 'hkrpg' ? 'SRGF' : 'UIGF_v3';
@@ -36,6 +46,9 @@ export function ExportPanel(props: {
     <div class="button-row">
       <button type="button" class="button" onClick={exportOne}>
         {t('export.uigf4')}
+      </button>
+      <button type="button" class="button" onClick={exportExcelFile}>
+        {t('export.excel')}
       </button>
       {all.length > 1 && (
         <button type="button" class="button" onClick={exportAll}>

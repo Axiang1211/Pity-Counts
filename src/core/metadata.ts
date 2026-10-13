@@ -105,7 +105,12 @@ export class MetadataIndex {
    * Returns `undefined` when the banner schedule doesn't cover the pull (metadata outdated).
    */
   isFeatured(record: GachaRecord, timezone: number): boolean | undefined {
-    const list = this.banners.get(record.gachaType);
+    // Genshin's two concurrent character banners (301 / 400) share one pity pool, and
+    // spreadsheet exports (paimon.moe) merge them; a lost 50/50 always yields a standard
+    // character, which is never featured on either, so checking both is safe.
+    const types =
+      this.game === 'hk4e' && (record.gachaType === '301' || record.gachaType === '400') ? ['301', '400'] : [record.gachaType];
+    const list = types.flatMap((g) => this.banners.get(g) ?? []);
     if (!list?.length) return undefined;
     const at = recordEpoch(record.time, timezone);
     const key = record.rank === 5 ? 'up5' : 'up4';

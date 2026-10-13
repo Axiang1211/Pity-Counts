@@ -174,6 +174,8 @@ export function latestIdFor(game: GameId, uid: string, gachaTypes: string[]): st
   const acc = state.accounts.find((a) => a.key === accountKey(game, uid));
   let best: string | undefined;
   for (const r of acc?.records ?? []) {
+    // Spreadsheet rows carry derived ids that don't compare with real ones.
+    if (r.source === 'excel') continue;
     if (gachaTypes.includes(r.gachaType) && (!best || compareId(r.id, best) > 0)) best = r.id;
   }
   return best;

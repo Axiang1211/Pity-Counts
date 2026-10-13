@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Locale, MetaLang } from '../core/types';
-import en from './locales/en.json';
-import zhCN from './locales/zh-CN.json';
 import zhTW from './locales/zh-TW.json';
+import { DICTIONARIES, translate, type Params } from './translate';
+
+export { DICTIONARIES, translate, type Params };
 
 export type Dict = typeof zhTW;
 export type MessageKey = keyof Dict;
 
-export const DICTIONARIES: Record<Locale, Record<string, string>> = { 'zh-TW': zhTW, 'zh-CN': zhCN, en };
 export const LOCALES: { id: Locale; label: string }[] = [
   { id: 'zh-TW', label: '繁體中文' },
   { id: 'zh-CN', label: '简体中文' },
@@ -48,14 +48,6 @@ export function setLocale(locale: Locale): void {
   }
   document.documentElement.lang = locale;
   listeners.forEach((fn) => fn(locale));
-}
-
-export type Params = Record<string, string | number>;
-
-export function translate(locale: Locale, key: string, params?: Params): string {
-  const template = DICTIONARIES[locale][key] ?? DICTIONARIES['zh-TW'][key] ?? key;
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name]) : m));
 }
 
 export function t(key: MessageKey | string, params?: Params): string {

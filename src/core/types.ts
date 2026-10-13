@@ -31,6 +31,11 @@ export interface GachaRecord {
   time: string;
   count?: string;
   lang?: string;
+  /**
+   * 'excel': imported from a spreadsheet without real pull ids (e.g. paimon.moe); the id was
+   * derived from the time. Replaced automatically once the same pull arrives from the API.
+   */
+  source?: 'excel';
 }
 
 export interface SavedGachaUrl {

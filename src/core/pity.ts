@@ -112,8 +112,13 @@ export function analysePool(
   };
 }
 
+/**
+ * Chronological order: by server-local time (same timezone within an account), then by id,
+ * which orders the pulls of one ten-pull. Time first keeps spreadsheet imports — whose ids are
+ * derived — correctly interleaved with real API ids.
+ */
 export function sortRecords(records: GachaRecord[]): GachaRecord[] {
-  return records.sort((a, b) => compareId(a.id, b.id));
+  return records.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : compareId(a.id, b.id)));
 }
 
 /** Compare numeric string ids without precision loss (ids exceed 2^53). */

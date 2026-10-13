@@ -118,14 +118,34 @@ export function parseInterchange(text: string, metas: Partial<Record<GameId, Met
 }
 
 /** Merge imported / fetched records into an existing record list, de-duplicating by id. */
+/**
+ * Merge imported / fetched records into an existing list: de-duplicate by id, and drop
+ * spreadsheet rows (`source: 'excel'`, derived ids) once the same pull exists with a real id.
+ * Two pulls are "the same" when pool, time, rarity and position within that ten-pull match.
+ */
 export function mergeRecords(existing: GachaRecord[], incoming: GachaRecord[]): { records: GachaRecord[]; added: number } {
   const byId = new Map(existing.map((r) => [r.id, r]));
-  let added = 0;
-  for (const r of incoming) {
-    if (!byId.has(r.id)) added += 1;
-    byId.set(r.id, { ...byId.get(r.id), ...r });
+  for (const r of incoming) byId.set(r.id, { ...byId.get(r.id), ...r });
+  let merged = sortRecords([...byId.values()]);
+  if (merged.some((r) => r.source === 'excel')) {
+    const pool = (t: string) => (t === '400' ? '301' : t);
+    const keysOf = (list: GachaRecord[]) => {
+      const n = new Map<string, number>();
+      return list.map((r) => {
+        const base = `${pool(r.gachaType)}|${r.time}|${r.rank}`;
+        const k = n.get(base) ?? 0;
+        n.set(base, k + 1);
+        return `${base}|${k}`;
+      });
+    };
+    const real = merged.filter((r) => r.source !== 'excel');
+    const synthetic = merged.filter((r) => r.source === 'excel');
+    const realKeys = new Set(keysOf(real));
+    const synthKeys = keysOf(synthetic);
+    const keep = new Set(synthetic.filter((_, i) => !realKeys.has(synthKeys[i]!)));
+    merged = merged.filter((r) => r.source !== 'excel' || keep.has(r));
   }
-  return { records: sortRecords([...byId.values()]), added };
+  return { records: merged, added: Math.max(0, merged.length - existing.length) };
 }
 
 // --- Export ----------------------------------------------------------------------------------
