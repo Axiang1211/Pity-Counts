@@ -1,8 +1,8 @@
 import type { GameId } from './types';
 
 /**
- * Data sources shown in the game switcher. HoYoverse titles are live; DCPlay
- * (dcplay.dreamsworld.top) is reserved for when its gacha-history API ships — implement
+ * Data sources shown in the game switcher. HoYoverse titles are live; Dreamsworld 農場
+ * (API at dcplay.dreamsworld.top) is reserved for when its gacha-history API ships — implement
  * `fetchRecords` against that API and flip `enabled`.
  */
 export interface ProviderInfo {

@@ -34,7 +34,7 @@ pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld
 | `crypto.ts` / `drive.ts` | PBKDF2 + AES-GCM 加密；Google Identity Services token 模式 + Drive REST。 |
 | `stats.ts` | 產生匿名貢獻資料、讀取全站統計、計算站內百分位。 |
 | `share.ts` | Canvas 繪製 1080×1920 分享圖、Web Share API／下載。 |
-| `providers.ts` | 遊戲切換列的資料來源清單（含預留的 DCPlay）。 |
+| `providers.ts` | 遊戲切換列的資料來源清單（含預留的 Dreamsworld 農場，內部代號 `dcplay`）。 |
 
 ## 元數據熱更新流程
 

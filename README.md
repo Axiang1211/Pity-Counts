@@ -15,7 +15,7 @@
 | 規劃項目 | 實作狀態 | 位置 |
 |---|---|---|
 | 原神／星鐵／絕區零 多遊戲支援 | ✅ 含星鐵聯動躍遷、絕區零重映／迴響頻段 | `src/core/games.ts` |
-| DCPlay（dcplay.dreamsworld.top）接入 | 🔜 已預留遊戲切換位與 provider 介面 | `src/core/providers.ts` |
+| Dreamsworld 農場（dcplay.dreamsworld.top）接入 | 🔜 已預留遊戲切換位與 provider 介面 | `src/core/providers.ts` |
 | AuthKey 讀取（PC PowerShell／手機抓包） | ✅ 腳本 + 教學頁 + Worker 轉發 | `public/scripts/get-gacha-url.ps1`、`functions/api/gacha-log.ts` |
 | UIGF / SRGF 匯入匯出 | ✅ UIGF v2.2–v4.x、SRGF v1.0 匯入；UIGF v4.0 與舊版 v3.0 / SRGF 匯出 | `src/core/uigf.ts` |
 | 「距上次更新天數」警示 | ✅ 30 天黃色、150 天紅色；AuthKey 24 小時有效提示 | `src/core/staleness.ts` |

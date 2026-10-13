@@ -1,8 +1,8 @@
 # 後續規劃
 
-## DCPlay（dcplay.dreamsworld.top）接入
+## Dreamsworld 農場（dcplay.dreamsworld.top）接入
 
-遊戲切換列已有「DCPlay・即將推出」。後端 API 完成後：
+遊戲切換列已有「Dreamsworld 農場・即將推出」（程式內部代號 `dcplay`）。後端 API 完成後：
 
 1. 在 `src/core/types.ts` 的 `GameId` 加入 `dcplay`，並在 `games.ts` 定義卡池規則（保底、機率、UP 機制）。
 2. 新增 `src/core/providers/dcplay.ts`，實作「以使用者授權取得紀錄 → 轉為 `GachaRecord[]`」；若 API 支援 CORS 可直接由瀏覽器呼叫，否則比照 `functions/api/gacha-log.ts` 加一個固定網址的轉發端點。
