@@ -97,13 +97,25 @@ export class MetadataIndex {
     return this.nameIndex.get(name);
   }
 
-  iconUrl(itemId: string): string | undefined {
-    const url = itemId ? this.items[itemId]?.i : undefined;
+  /** Resolve itemId from record.itemId or fallback to record.name (for records saved before a metadata update). */
+  resolveItemId(record: Pick<GachaRecord, 'itemId'> & { name?: string }): string {
+    if (record.itemId && this.items[record.itemId]) return record.itemId;
+    if (record.name) {
+      const byName = this.nameIndex.get(record.name);
+      if (byName) return byName;
+    }
+    return record.itemId;
+  }
+
+  iconUrl(itemId: string, name?: string): string | undefined {
+    const id = (itemId && this.items[itemId] ? itemId : undefined) ?? (name ? this.nameIndex.get(name) : undefined);
+    const url = id ? this.items[id]?.i : undefined;
     return url && url.startsWith('https://static.wikia.nocookie.net/') ? url : undefined;
   }
 
   displayName(record: Pick<GachaRecord, 'itemId' | 'name'>, lang: MetaLang): string {
-    const item = record.itemId ? this.items[record.itemId] : undefined;
+    const id = this.resolveItemId(record);
+    const item = id ? this.items[id] : undefined;
     return item?.n[lang] || item?.n.en || record.name || (record.itemId ? `#${record.itemId}` : '?');
   }
 
@@ -114,16 +126,17 @@ export class MetadataIndex {
   isFeatured(record: GachaRecord, timezone: number): boolean | undefined {
     const list = this.candidateBanners(record);
     if (!list.length) return undefined;
+    const id = this.resolveItemId(record);
     const at = recordEpoch(record.time, timezone);
     const key = record.rank === 5 ? 'up5' : 'up4';
     const exact = list.filter((b) => at >= b.start && at <= b.end);
-    if (exact.some((b) => b[key].includes(record.itemId))) return true;
+    if (id && exact.some((b) => b[key].includes(id))) return true;
     // Global servers start second-half banners at 18:00 *server* time, while the schedule is
     // stored in UTC+8, so allow neighbouring banners near a boundary.
     const near = list.filter(
       (b) => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS,
     );
-    if (near.some((b) => b[key].includes(record.itemId))) return true;
+    if (id && near.some((b) => b[key].includes(id))) return true;
     if (exact.length || near.length) {
       const featuredKnown = [...exact, ...near].some((b) => b[key].length > 0);
       return featuredKnown ? false : undefined;

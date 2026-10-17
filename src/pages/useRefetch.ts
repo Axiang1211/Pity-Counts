@@ -6,7 +6,7 @@ import { analyseAccount } from '../core/pity';
 import { buildContribution, submitContribution } from '../core/stats';
 import type { Account } from '../core/types';
 import { apiLang, getLocale, t } from '../i18n';
-import { applyFetchResult, ensureMeta, getState, latestIdFor, toast } from '../state/store';
+import { applyFetchResult, autoBackupAfterImport, ensureMeta, getState, latestIdFor, toast } from '../state/store';
 
 /** Shared "fetch from an AuthKey URL" flow used by the import page and the refresh button. */
 export function useRefetch() {
@@ -39,6 +39,7 @@ export function useRefetch() {
         return false;
       }
       toast('success', t('import.fetched', { n: applied.added, uid: applied.account.uid }));
+      await autoBackupAfterImport();
       if (config.statsEnabled && getState().statsAvailable && getState().statsOptIn) {
         const contribution = await buildContribution(parsed.game, applied.account.uid, analyseAccount(applied.account, meta));
         submitContribution(contribution).catch((e) => console.warn('[stats]', e));

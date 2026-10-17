@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
+import { config } from '../config';
 import type { ParsedGachaUrl } from '../core/authkey';
+import { downloadBackup, isConnected, NotConnectedError, uploadBackup } from '../core/drive';
 import type { FetchResult } from '../core/fetcher';
 import { guessTimezone } from '../core/games';
 import { loadMetadata, type MetadataIndex } from '../core/metadata';
@@ -8,6 +10,7 @@ import { fetchGlobalStats, type GlobalStats } from '../core/stats';
 import * as storage from '../core/storage';
 import { accountKey, GAME_IDS, type Account, type GameId } from '../core/types';
 import { mergeRecords, type ImportedAccount } from '../core/uigf';
+import { formatDate, t } from '../i18n';
 
 export interface Toast {
   id: number;
@@ -260,4 +263,27 @@ export async function removeAccount(key: string): Promise<void> {
 export async function renameAccount(key: string, nickname: string): Promise<void> {
   const acc = state.accounts.find((a) => a.key === key);
   if (acc) await save({ ...acc, nickname: nickname.trim() || undefined });
+}
+
+/**
+ * Automatically back up to Google Drive after an import or URL fetch when Google Drive is bound.
+ * If not bound (or not configured), skips silently without prompting or redirecting.
+ */
+export async function autoBackupAfterImport(): Promise<boolean> {
+  if (!config.googleClientId) return false;
+  try {
+    const connected = await isConnected();
+    if (!connected) return false;
+    const cloud = await downloadBackup(() => (typeof prompt === 'function' ? prompt(t('drive.legacyPrompt')) : null));
+    if (cloud) await applyBackup(cloud.accounts);
+    const info = await uploadBackup(state.accounts);
+    toast('success', t('drive.autoUploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
+    return true;
+  } catch (err) {
+    if (err instanceof NotConnectedError) return false;
+    const e = err as Error;
+    if (e?.name === 'AbortError' || /popup_closed|popup_failed_to_open|access_denied/.test(e?.message ?? '')) return false;
+    toast('error', t('drive.error', { msg: e.message }), 8000);
+    return false;
+  }
 }

@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'metadata');
 const DEFAULT_SOURCE =
-  'https://raw.githubusercontent.com/lgou2w/HoYo.Gacha/main/tauri/src/assets/GachaMetadata.json';
+  'https://raw.githubusercontent.com/lgou2w/HoYo.Gacha/develop-v1.3/tauri/src/assets/GachaMetadata.json';
 
 const BUSINESS = { 0: 'hk4e', 1: 'hkrpg', 2: 'nap' };
 const RANK_OFFSET = { hk4e: 0, hkrpg: 0, nap: 1 };
@@ -80,12 +80,40 @@ const ICON_FILE = {
 };
 const ICON_WIDTH = 128;
 
+function cleanWikiName(name) {
+  return name.replace(/\[/g, '(').replace(/\]/g, ')').replace(/[{}|#<>]/g, '');
+}
+
 async function readPrevious(game) {
   try {
     return JSON.parse(await readFile(join(OUT, `${game}.json`), 'utf8'));
   } catch {
     return undefined;
   }
+}
+
+/** Resolve article redirects (e.g. ZZZ short agent name "Velina" → "Velina Airgid"). */
+async function resolveRedirects(game, names) {
+  const redirected = new Map();
+  for (let i = 0; i < names.length; i += 50) {
+    const batch = names.slice(i, i + 50);
+    const url = new URL(`https://${WIKI[game]}.fandom.com/api.php`);
+    url.search = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      redirects: '1',
+      titles: batch.join('|'),
+    }).toString();
+    const res = await fetch(url, { headers: { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' } });
+    if (!res.ok) continue;
+    const body = await res.json();
+    const norm = new Map((body.query?.normalized ?? []).map((n) => [n.to, n.from]));
+    for (const r of body.query?.redirects ?? []) {
+      const from = norm.get(r.from) ?? r.from;
+      redirected.set(from, r.to);
+    }
+  }
+  return redirected;
 }
 
 /** Ask the wiki which of these File: titles exist; returns title → 128px thumbnail URL. */
@@ -97,6 +125,7 @@ async function lookupIcons(game, titles) {
     url.search = new URLSearchParams({
       action: 'query',
       format: 'json',
+      redirects: '1',
       prop: 'imageinfo',
       iiprop: 'url',
       iiurlwidth: String(ICON_WIDTH),
@@ -106,10 +135,12 @@ async function lookupIcons(game, titles) {
     if (!res.ok) throw new Error(`${WIKI[game]}: HTTP ${res.status}`);
     const body = await res.json();
     const norm = new Map((body.query?.normalized ?? []).map((n) => [n.to, n.from]));
+    const redir = new Map((body.query?.redirects ?? []).map((r) => [r.to, norm.get(r.from) ?? r.from]));
     for (const page of Object.values(body.query?.pages ?? {})) {
       const info = page.imageinfo?.[0];
       if (!info) continue;
-      const requested = (norm.get(page.title) ?? page.title).replace(/^File:/, '');
+      const rawTitle = redir.get(page.title) ?? norm.get(page.title) ?? page.title;
+      const requested = rawTitle.replace(/^File:/, '');
       found.set(requested, info.thumburl ?? info.url);
     }
   }
@@ -124,14 +155,33 @@ async function attachIcons(game, items) {
   for (const [id, item] of Object.entries(items)) {
     const make = ICON_FILE[game][item.t];
     const name = item.n.en;
-    if (!make || !name || item.i) continue;
-    const title = make(name.replace(/[[\]{}|#<>]/g, ''));
+    if (!make || !name || name === '{NICKNAME}' || item.i) continue;
+    const title = make(cleanWikiName(name));
     wanted.set(title, [...(wanted.get(title) ?? []), id]);
   }
   if (!wanted.size) return;
   try {
     const found = await lookupIcons(game, [...wanted.keys()]);
     for (const [title, url] of found) for (const id of wanted.get(title) ?? []) items[id].i = url;
+
+    // Second pass: resolve article redirects for any still-missing items (e.g. ZZZ short agent names).
+    const missingIds = Object.keys(items).filter((id) => !items[id].i && items[id].n.en && items[id].n.en !== '{NICKNAME}');
+    if (missingIds.length) {
+      const redirects = await resolveRedirects(game, missingIds.map((id) => cleanWikiName(items[id].n.en)));
+      const retryWanted = new Map();
+      for (const id of missingIds) {
+        const item = items[id];
+        const make = ICON_FILE[game][item.t];
+        const full = redirects.get(cleanWikiName(item.n.en));
+        if (!make || !full) continue;
+        const title = make(cleanWikiName(full));
+        retryWanted.set(title, [...(retryWanted.get(title) ?? []), id]);
+      }
+      if (retryWanted.size) {
+        const retryFound = await lookupIcons(game, [...retryWanted.keys()]);
+        for (const [title, url] of retryFound) for (const id of retryWanted.get(title) ?? []) items[id].i = url;
+      }
+    }
   } catch (err) {
     console.warn(`  icons: ${err.message} (keeping previous URLs)`);
   }

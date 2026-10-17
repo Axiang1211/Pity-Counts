@@ -1,21 +1,21 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-13T19:42:10.905Z",
+  "updatedAt": "2026-10-17T14:47:01.563Z",
   "games": {
     "hk4e": {
       "file": "hk4e.json",
-      "hash": "7111dc436354",
-      "updatedAt": "2026-10-13T19:42:10.905Z"
+      "hash": "2676706faaa2",
+      "updatedAt": "2026-10-17T14:47:01.563Z"
     },
     "hkrpg": {
       "file": "hkrpg.json",
-      "hash": "452040c14e88",
-      "updatedAt": "2026-10-13T19:42:10.905Z"
+      "hash": "cf39026a5ef9",
+      "updatedAt": "2026-10-17T14:47:01.563Z"
     },
     "nap": {
       "file": "nap.json",
-      "hash": "7f92ea1fc58f",
-      "updatedAt": "2026-10-13T19:42:10.905Z"
+      "hash": "390b8d0ce544",
+      "updatedAt": "2026-10-17T14:47:01.563Z"
     }
   }
 }

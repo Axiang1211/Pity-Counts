@@ -36,6 +36,24 @@ describe('parseGachaUrl', () => {
     expect(extractGachaUrl(`${HKRPG_API}\u0000junk\u0000${NAP}\u0000`)).toBe(NAP);
   });
 
+  it('extracts JSON-escaped URLs from .har dumps and URL-encoded redirect parameters', () => {
+    const harJson = JSON.stringify({
+      log: {
+        entries: [
+          {
+            request: {
+              url: NAP.replace(/\//g, '\\/').replace(/&/g, '\\u0026'),
+            },
+          },
+        ],
+      },
+    });
+    expect(extractGachaUrl(harJson)).toBe(NAP);
+
+    const encodedRedirect = `https://pity-counts.pages.dev/import#url=${encodeURIComponent(HK4E_PAGE)}`;
+    expect(extractGachaUrl(encodedRedirect)).toBe(HK4E_PAGE);
+  });
+
   it('reports useful errors', () => {
     expect(() => parseGachaUrl('hello')).toThrow(GachaUrlError);
     try {
@@ -45,3 +63,4 @@ describe('parseGachaUrl', () => {
     }
   });
 });
+

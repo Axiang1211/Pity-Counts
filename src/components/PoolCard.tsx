@@ -1,8 +1,10 @@
+import { useState } from 'preact/hooks';
 import type { MetadataIndex } from '../core/metadata';
 import type { PoolAnalysis, RarityStats } from '../core/pity';
 import { expectedPullsPerFeatured } from '../core/probability';
 import type { GameId } from '../core/types';
 import { formatNumber, formatPercent, metaLang, t, useLocale } from '../i18n';
+import { ItemIcon } from './ItemIcon';
 import { pityTone } from './pityTone';
 import { historyHref } from './router';
 
@@ -20,7 +22,9 @@ function Rows({ label, stats, total, tracked, game, cls }: { label: string; stat
   return (
     <>
       <tr class={`row-${cls}`}>
-        <th scope="row">{label}</th>
+        <th scope="row">
+          <span class="icon-optical-star" aria-hidden="true">★</span> {label.replace('★', '')}
+        </th>
         <td>{formatNumber(stats.count)}</td>
         <td>{pct(stats.count, total)}</td>
         <td>{fmtAvg(stats.avgPity)}</td>
@@ -53,6 +57,9 @@ function Rows({ label, stats, total, tracked, game, cls }: { label: string; stat
   );
 }
 
+const OVERLAP_PREVIEW = 6;
+const LIST_PREVIEW = 8;
+
 export function PoolCard({ pool, meta, game }: { pool: PoolAnalysis; meta: MetadataIndex; game: GameId }) {
   const locale = useLocale();
   const lang = metaLang(locale);
@@ -62,78 +69,174 @@ export function PoolCard({ pool, meta, game }: { pool: PoolAnalysis; meta: Metad
   const softFrac = (rule.softPityStart - 1) / rule.hardPity;
   const expectedFeatured = expectedPullsPerFeatured(rule);
   const list = [...pool.fiveStars].reverse();
+  const [overlapExpanded, setOverlapExpanded] = useState(false);
+  const [showAllFive, setShowAllFive] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false);
+
+  const inSoftOrGuarantee = pool.pity >= rule.softPityStart || pool.guaranteeNext === true;
+  const overlapItems = overlapExpanded ? list.slice(0, 12) : list.slice(0, OVERLAP_PREVIEW);
+  const overflowCount = Math.max(0, list.length - OVERLAP_PREVIEW);
+  const visibleFive = showAllFive ? list : list.slice(0, LIST_PREVIEW);
 
   return (
-    <article class="card pool-card" data-kind={rule.kind}>
-      <header class="pool-head">
-        <h3>{t(rule.nameKey)}</h3>
-        <a class="link-small" href={historyHref(rule.id)}>
-          {t('pool.viewHistory')} →
-        </a>
-      </header>
+    <div class="pool-card-shell">
+      <article class="card pool-card hero-main-card" data-kind={rule.kind}>
+        <header class="pool-head">
+          <div>
+            <h3>{t(rule.nameKey)}</h3>
+            <span class="muted small">{t('pool.total', { n: formatNumber(pool.total) })}</span>
+          </div>
+          <a class="link-small pool-history-btn" href={historyHref(rule.id)}>
+            <span>{t('pool.viewHistory')}</span>
+            <span class="icon-optical-play" aria-hidden="true">→</span>
+          </a>
+        </header>
 
-      <div class="pity-meter" aria-label={t('pool.pityAria', { n: pool.pity, max: rule.hardPity })}>
-        <div class="pity-number">
-          <span class="pity-value">{pool.pity}</span>
-          <span class="muted">/ {rule.hardPity}</span>
-          <span class="pity-caption">{t('pool.pity')}</span>
+        <div
+          class={`pity-meter progress-card ${inSoftOrGuarantee ? 'is-complete' : ''}`}
+          style={{ '--progress': (pityFrac * 100).toFixed(1) } as Record<string, string | number>}
+          aria-label={t('pool.pityAria', { n: pool.pity, max: rule.hardPity })}
+        >
+          <div class="pity-number">
+            <span class="pity-value">{pool.pity}</span>
+            <span class="muted">/ {rule.hardPity}</span>
+            <span class="pity-caption">{t('pool.pity')}</span>
+          </div>
+          <div class="bar">
+            <div class="bar-fill" style={{ width: `${pityFrac * 100}%` }} />
+            <div class="bar-mark" style={{ left: `${softFrac * 100}%` }} title={t('pool.softPity', { n: rule.softPityStart })} />
+          </div>
+          <div class="pity-sub">
+            <span class={`chip ${pool.guaranteeNext ? 'chip-accent' : ''}`}>{guaranteeLabel(pool)}</span>
+            <span class="muted">{t('pool.pity4', { n: pool.pity4 })}</span>
+          </div>
+          {tracked && pool.lossStreak >= 2 && rule.kind === 'character' && <p class="muted small">{t('pool.lossStreak', { n: pool.lossStreak })}</p>}
         </div>
-        <div class="bar">
-          <div class="bar-fill" style={{ width: `${pityFrac * 100}%` }} />
-          <div class="bar-mark" style={{ left: `${softFrac * 100}%` }} title={t('pool.softPity', { n: rule.softPityStart })} />
+
+        <div class="pool-bento-metrics">
+          <div class="bento-mini">
+            <span class="muted small">5<span class="icon-optical-star" aria-hidden="true">★</span> {t('pool.table.total')}</span>
+            <strong>{formatNumber(pool.five.count)}</strong>
+          </div>
+          <div class="bento-mini">
+            <span class="muted small">{t('pool.table.avg')}</span>
+            <strong>{fmtAvg(pool.five.avgPity)}</strong>
+          </div>
+          {tracked && (
+            <div class="bento-mini">
+              <span class="muted small">{t('pool.row.win')}</span>
+              <strong>
+                {pool.five.wins + pool.five.losses ? formatPercent(pool.five.wins / (pool.five.wins + pool.five.losses), 0) : '—'}
+              </strong>
+            </div>
+          )}
+          <div class="bento-mini">
+            <span class="muted small">4<span class="icon-optical-star" aria-hidden="true">★</span> {t('pool.table.total')}</span>
+            <strong>{formatNumber(pool.four.count)}</strong>
+          </div>
         </div>
-        <div class="pity-sub">
-          <span class={`chip ${pool.guaranteeNext ? 'chip-accent' : ''}`}>{guaranteeLabel(pool)}</span>
-          <span class="muted">{t('pool.pity4', { n: pool.pity4 })}</span>
+
+        {list.length > 1 && (
+          <div
+            class={`avatar-row ${overlapExpanded ? 'is-expanded' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={overlapExpanded}
+            onClick={() => setOverlapExpanded(!overlapExpanded)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setOverlapExpanded(!overlapExpanded);
+              }
+            }}
+          >
+            {overlapItems.map((f) => {
+              const name = meta.displayName(f.record, lang);
+              return (
+                <div key={f.record.id} class="avatar-item" title={`${name} (${f.pity})`}>
+                  <ItemIcon record={f.record} meta={meta} name={name} size={32} />
+                  <span class="avatar-name">{name}</span>
+                </div>
+              );
+            })}
+            {!overlapExpanded && overflowCount > 0 && (
+              <span class="avatar-more">+{overflowCount}</span>
+            )}
+          </div>
+        )}
+
+        {list.length > 0 && (
+          <ul class="five-chips" aria-label={t('pool.fiveList')}>
+            {visibleFive.map((f) => {
+              const outcome = !tracked || f.featured === undefined ? 'na' : f.guaranteed ? 'guaranteed' : f.featured ? 'won' : 'lost';
+              const name = meta.displayName(f.record, lang);
+              return (
+                <li
+                  key={f.record.id}
+                  class={`five-chip chip-${outcome}`}
+                  title={`${f.record.time}${outcome !== 'na' ? ` · ${t(`pool.tag.${outcome}`)}` : ''}`}
+                >
+                  <ItemIcon record={f.record} meta={meta} name={name} size={24} />
+                  <span class="five-chip-name">{name}</span>
+                  <span class="five-inline-bar" aria-hidden="true">
+                    <span class={`pity-bg-${pityTone(rule, f.pity)}`} style={{ width: `${Math.min(100, (f.pity / rule.hardPity) * 100)}%` }} />
+                  </span>
+                  <b class={`pity-${pityTone(rule, f.pity)}`}>{f.pity}</b>
+                  {tracked && outcome !== 'na' && <span class={`tag tag-${outcome}`}>{t(`pool.tag.${outcome}`)}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {list.length > LIST_PREVIEW && (
+          <button type="button" class="link-button small" onClick={() => setShowAllFive(!showAllFive)}>
+            {showAllFive ? t('common.showLess') : t('common.showAll', { n: list.length })}
+          </button>
+        )}
+      </article>
+
+      <div class={`card-tray ${trayOpen ? 'is-open' : ''}`}>
+        <button
+          type="button"
+          class="card-tray-trigger"
+          aria-expanded={trayOpen}
+          onClick={() => setTrayOpen(!trayOpen)}
+        >
+          <span>{t('pool.traySummary')}</span>
+          <span class="tray-chevron" aria-hidden="true">{trayOpen ? '⌃' : '⌄'}</span>
+        </button>
+        <div class="card-tray-body">
+          <div class="card-tray-inner">
+            <div class="table-wrap">
+              <table class="pool-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('pool.total', { n: formatNumber(pool.total) })}</th>
+                    <th scope="col">{t('pool.table.total')}</th>
+                    <th scope="col">{t('pool.table.pct')}</th>
+                    <th scope="col">{t('pool.table.avg')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <Rows label="5★" stats={pool.five} total={pool.total} tracked={tracked} game={game} cls="r5" />
+                  <Rows label="4★" stats={pool.four} total={pool.total} tracked={tracked} game={game} cls="r4" />
+                </tbody>
+              </table>
+            </div>
+            {tracked && pool.pullsPerFeatured !== null && (
+              <p class="muted small">
+                {t('pool.perFeaturedLine', {
+                  n: formatNumber(pool.pullsPerFeatured, 1),
+                  exp: expectedFeatured ? formatNumber(expectedFeatured, 1) : '—',
+                })}
+              </p>
+            )}
+            {pool.firstTime && (
+              <p class="muted small">{t('pool.range', { from: pool.firstTime.slice(0, 10), to: (pool.lastTime ?? '').slice(0, 10) })}</p>
+            )}
+          </div>
         </div>
-        {tracked && pool.lossStreak >= 2 && rule.kind === 'character' && <p class="muted small">{t('pool.lossStreak', { n: pool.lossStreak })}</p>}
       </div>
-
-      <div class="table-wrap">
-        <table class="pool-table">
-          <thead>
-            <tr>
-              <th scope="col">{t('pool.total', { n: formatNumber(pool.total) })}</th>
-              <th scope="col">{t('pool.table.total')}</th>
-              <th scope="col">{t('pool.table.pct')}</th>
-              <th scope="col">{t('pool.table.avg')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <Rows label="5★" stats={pool.five} total={pool.total} tracked={tracked} game={game} cls="r5" />
-            <Rows label="4★" stats={pool.four} total={pool.total} tracked={tracked} game={game} cls="r4" />
-          </tbody>
-        </table>
-      </div>
-
-      {list.length > 0 && (
-        <ul class="five-chips" aria-label={t('pool.fiveList')}>
-          {list.map((f) => {
-            const outcome = !tracked || f.featured === undefined ? 'na' : f.guaranteed ? 'guaranteed' : f.featured ? 'won' : 'lost';
-            return (
-              <li
-                key={f.record.id}
-                class={`five-chip chip-${outcome}`}
-                title={`${f.record.time}${outcome !== 'na' ? ` · ${t(`pool.tag.${outcome}`)}` : ''}`}
-              >
-                <span>{meta.displayName(f.record, lang)}</span>
-                <b class={`pity-${pityTone(rule, f.pity)}`}>{f.pity}</b>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {tracked && pool.pullsPerFeatured !== null && (
-        <p class="muted small">
-          {t('pool.perFeaturedLine', {
-            n: formatNumber(pool.pullsPerFeatured, 1),
-            exp: expectedFeatured ? formatNumber(expectedFeatured, 1) : '—',
-          })}
-        </p>
-      )}
-      {pool.firstTime && (
-        <p class="muted small">{t('pool.range', { from: pool.firstTime.slice(0, 10), to: (pool.lastTime ?? '').slice(0, 10) })}</p>
-      )}
-    </article>
+    </div>
   );
 }

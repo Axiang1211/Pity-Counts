@@ -30,6 +30,7 @@ export function Dashboard() {
   const accounts = accountsFor(s, game);
   const account = currentAccount(s, game);
   const [sharing, setSharing] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(true);
   const refetch = useRefetch();
 
   useEffect(() => {
@@ -50,7 +51,8 @@ export function Dashboard() {
         <p>{t('dashboard.emptyBody')}</p>
         <div class="button-row">
           <a class="button button-primary" href={href('import')}>
-            {t('dashboard.importCta')}
+            <span class="icon-optical-play" aria-hidden="true">▶</span>
+            <span>{t('dashboard.importCta')}</span>
           </a>
           <a class="button" href={href('guide')}>
             {t('dashboard.guideCta')}
@@ -70,6 +72,8 @@ export function Dashboard() {
   const wins = analysis.pools.reduce((sum, p) => sum + p.wins, 0);
   const canRefetch = !!account.savedUrl && !isAuthKeyExpired(account.savedUrl.savedAt);
   const metaStale = meta.lastBannerEnd > 0 && Date.now() - meta.lastBannerEnd > 14 * 24 * 3600 * 1000;
+  const avgPityStr = luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1);
+  const winRateStr = trials ? formatPercent(wins / trials, 0) : '—';
 
   return (
     <div class="dashboard">
@@ -90,27 +94,46 @@ export function Dashboard() {
       <DriveSync quiet />
       {metaStale && <p class="notice small">{t('dashboard.metaStale')}</p>}
 
-      <section class="summary-grid" aria-label={t('summary.label')}>
-        <div class="stat-tile">
-          <span class="stat-label">{t('summary.totalPulls')}</span>
-          <span class="stat-value">{formatNumber(analysis.totalPulls)}</span>
-          <span class="muted small">
-            {t('summary.spent', { n: formatNumber(analysis.totalPulls * PULL_COST), currency: t(`currency.${game}`) })}
-          </span>
+      <div class={`pull-summary ${summaryExpanded ? 'is-expanded' : ''}`}>
+        <button
+          type="button"
+          class="pull-summary-pill"
+          aria-expanded={summaryExpanded}
+          onClick={() => setSummaryExpanded(!summaryExpanded)}
+        >
+          <span>• {t('summary.totalPulls')} <b>{formatNumber(analysis.totalPulls)}</b></span>
+          <span>• {t('summary.fiveStars')} <b>{formatNumber(analysis.totalFiveStars)}</b></span>
+          <span>• {t('summary.avgPity')} <b>{avgPityStr}</b></span>
+          <span>• {t('summary.winRate')} <b>{winRateStr}</b></span>
+          <span class="tray-chevron" aria-hidden="true">{summaryExpanded ? '⌃' : '⌄'}</span>
+        </button>
+
+        <div class="pull-summary-body">
+          <div class="pull-summary-inner">
+            <section class="summary-grid" aria-label={t('summary.label')}>
+              <div class="stat-tile bento-amber">
+                <span class="stat-label">{t('summary.totalPulls')}</span>
+                <span class="stat-value">{formatNumber(analysis.totalPulls)}</span>
+                <span class="muted small">
+                  {t('summary.spent', { n: formatNumber(analysis.totalPulls * PULL_COST), currency: t(`currency.${game}`) })}
+                </span>
+              </div>
+              <div class="stat-tile bento-coral">
+                <span class="stat-label">{t('summary.fiveStars')}</span>
+                <span class="stat-value">{formatNumber(analysis.totalFiveStars)}</span>
+              </div>
+              <div class="stat-tile bento-sky">
+                <span class="stat-label">{t('summary.avgPity')}</span>
+                <span class="stat-value">{avgPityStr}</span>
+              </div>
+              <div class="stat-tile bento-emerald">
+                <span class="stat-label">{t('summary.winRate')}</span>
+                <span class="stat-value">{winRateStr}</span>
+              </div>
+            </section>
+          </div>
         </div>
-        <div class="stat-tile">
-          <span class="stat-label">{t('summary.fiveStars')}</span>
-          <span class="stat-value">{formatNumber(analysis.totalFiveStars)}</span>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">{t('summary.avgPity')}</span>
-          <span class="stat-value">{luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1)}</span>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">{t('summary.winRate')}</span>
-          <span class="stat-value">{trials ? formatPercent(wins / trials, 0) : '—'}</span>
-        </div>
-      </section>
+      </div>
 
       <div class="dashboard-grid">
         <LuckCard luck={luck} sitePercentile={sitePct} />

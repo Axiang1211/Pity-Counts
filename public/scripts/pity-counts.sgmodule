@@ -1,0 +1,8 @@
+#!name=Pity Counts Gacha Auto-Capture
+#!desc=僅針對米哈遊抽卡紀錄網域（原神／星穹鐵道／絕區零）啟用精準抓包與自動跳轉匯入，不影響其他 App 連線。匯入完成後請關閉此模組。
+
+[URL Rewrite]
+^https:\/\/([a-z0-9.-]+\.(?:hoyoverse|mihoyo)\.com\/[^\s]*?(?:gacha|getGachaLog|getLdGachaLog)[^\s]*?authkey=[^\s]+)$ https://www.pitycounts.app.dreamsworld.top/import#url=https://$1 302
+
+[MITM]
+hostname = %APPEND% public-operation-hk4e*.hoyoverse.com, public-operation-hkrpg*.hoyoverse.com, public-operation-nap*.hoyoverse.com, public-operation-*.mihoyo.com, gs.hoyoverse.com, webstatic-sea.hoyoverse.com, webstatic.mihoyo.com

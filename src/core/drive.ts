@@ -149,9 +149,9 @@ export async function canConnectSilently(): Promise<boolean> {
   return s.enabled && s.connected;
 }
 
-/** Full-page trip to Google's consent screen; comes back to /settings (optionally resuming an action). */
-export function connectWithGoogle(next?: 'backup' | 'restore'): void {
-  const back = `/settings${next ? `?drive=${next}` : ''}`;
+/** Full-page trip to Google's consent screen; comes back to returnPath (optionally resuming an action). */
+export function connectWithGoogle(next?: 'backup' | 'restore', returnPath = '/settings'): void {
+  const back = `${returnPath}${next ? `?drive=${next}` : ''}`;
   location.assign(`/api/google/login?return=${encodeURIComponent(back)}`);
 }
 

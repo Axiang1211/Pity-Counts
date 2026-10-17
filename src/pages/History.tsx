@@ -32,13 +32,16 @@ function Row({ row, pool, meta, lang, game, tz }: { row: HistoryRow; pool: PoolA
       <td class="cell-time">{record.time}</td>
       <td class="cell-name">
         <span class="name-wrap">
+          <span class="history-star-slot" aria-hidden="true">
+            {record.rank === 5 ? <span class="icon-optical-star r5-star">★</span> : null}
+          </span>
           <ItemIcon record={record} meta={meta} name={name} size={28} />
           <span>{name}</span>
         </span>
       </td>
       <td>
         <span class="rank-stars" aria-label={t('history.rankAria', { n: record.rank })}>
-          {record.rank}★
+          {record.rank}<span class="icon-optical-star" aria-hidden="true">★</span>
         </span>
       </td>
       <td class="cell-type">{kindLabel(row, game)}</td>
@@ -143,12 +146,12 @@ export function HistoryPage() {
       </div>
 
       <section class="summary-grid" aria-label={t('summary.label')}>
-        <div class="stat-tile">
+        <div class="stat-tile bento-amber">
           <span class="stat-label">{t('summary.totalPulls')}</span>
           <span class="stat-value">{formatNumber(pool.total)}</span>
           <span class="muted small">{t('summary.spent', { n: formatNumber(pool.total * PULL_COST), currency: t(`currency.${game}`) })}</span>
         </div>
-        <div class="stat-tile">
+        <div class="stat-tile bento-coral">
           <span class="stat-label">{t('pool.pity')}</span>
           <span class="stat-value">
             {pool.pity}
@@ -156,12 +159,12 @@ export function HistoryPage() {
           </span>
           <span class="muted small">{t('pool.pity4', { n: pool.pity4 })}</span>
         </div>
-        <div class="stat-tile">
+        <div class="stat-tile bento-sky">
           <span class="stat-label">{t('summary.avgPity')}</span>
           <span class="stat-value">{pool.avgPity === null ? '—' : formatNumber(pool.avgPity, 1)}</span>
           <span class="muted small">{t('history.fiveCount', { n: formatNumber(pool.five.count) })}</span>
         </div>
-        <div class="stat-tile">
+        <div class="stat-tile bento-emerald">
           <span class="stat-label">{t('summary.winRate')}</span>
           <span class="stat-value">{tracked && trials ? formatPercent(pool.wins / trials, 0) : '—'}</span>
           {tracked && trials > 0 && <span class="muted small">{t('history.winCount', { won: pool.wins, n: trials })}</span>}
@@ -179,11 +182,22 @@ export function HistoryPage() {
             {t('history.tableTitle')}
           </h2>
           <div class="segmented" role="group" aria-label={t('history.filter')}>
-            {([5, 4, 3] as const).map((rank) => (
-              <button key={rank} type="button" aria-pressed={ranks[rank]} onClick={() => toggle(rank)}>
-                <span class={`swatch r${rank}`} aria-hidden="true" /> {rank}★
-              </button>
-            ))}
+            {([5, 4, 3] as const).map((rank) => {
+              const selected = ranks[rank];
+              return (
+                <button
+                  key={rank}
+                  type="button"
+                  class={`filter-chip ${selected ? 'is-selected' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => toggle(rank)}
+                >
+                  <span class="check-icon" aria-hidden="true">✓</span>
+                  <span class={`swatch r${rank}`} aria-hidden="true" />
+                  <span>{rank}<span class="icon-optical-star" aria-hidden="true">★</span></span>
+                </button>
+              );
+            })}
           </div>
         </div>
         <div class="table-wrap">

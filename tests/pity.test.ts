@@ -141,4 +141,39 @@ describe('item icons', () => {
     expect(meta.iconUrl('b')).toBeUndefined();
     expect(meta.iconUrl('')).toBeUndefined();
   });
+
+  it('falls back to record.name when itemId was stored empty before a metadata update', () => {
+    const meta = testMeta('hk4e', {
+      items: {
+        '10000140': {
+          r: 5,
+          t: 'character',
+          n: { en: 'Vodyanitsa', 'zh-tw': '沃雅妮莎' },
+          i: 'https://static.wikia.nocookie.net/gensin-impact/images/vodyanitsa.png',
+        },
+      },
+      banners: [
+        {
+          g: '301',
+          s: '2026-08-26T06:00:00+08:00',
+          e: '2026-09-15T17:59:59+08:00',
+          up5: ['10000140'],
+          up4: [],
+        },
+      ],
+    });
+    const cachedRecord = rec({
+      gachaType: '301',
+      rank: 5,
+      itemId: '',
+      name: '沃雅妮莎',
+      time: '2026-08-27 12:00:00',
+    });
+    expect(meta.iconUrl(cachedRecord.itemId, cachedRecord.name)).toBe(
+      'https://static.wikia.nocookie.net/gensin-impact/images/vodyanitsa.png',
+    );
+    expect(meta.displayName(cachedRecord, 'en')).toBe('Vodyanitsa');
+    expect(meta.isFeatured(cachedRecord, 8)).toBe(true);
+  });
 });
+

@@ -2,14 +2,14 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
 import { href, navigate } from '../components/router';
-import { looksLikeGachaUrl, parseGachaUrl } from '../core/authkey';
-import { connectWithGoogle, downloadBackup, isConnected, NotConnectedError } from '../core/drive';
+import { extractGachaUrl, looksLikeGachaUrl, parseGachaUrl } from '../core/authkey';
+import { connectWithGoogle, downloadBackup, DRIVE_CHANGED, isConnected, NotConnectedError } from '../core/drive';
 import type { ExcelParsed } from '../core/excel';
 import { SERVERS, serverById, serverFromUid } from '../core/servers';
 import { GAME_IDS, type GameId } from '../core/types';
 import { parseInterchange, UigfError } from '../core/uigf';
 import { t, useLocale } from '../i18n';
-import { applyBackup, applyImport, currentAccount, ensureMeta, getState, setGame, toast, useStore } from '../state/store';
+import { applyBackup, applyImport, autoBackupAfterImport, currentAccount, ensureMeta, getState, setGame, toast, useStore } from '../state/store';
 import { useRefetch } from './useRefetch';
 
 type Platform = 'pc' | 'android' | 'ios';
@@ -17,6 +17,8 @@ type Method = 'script' | 'capture' | 'file' | 'cloud';
 
 const PREFS_KEY = 'pc.import';
 const SCRIPT_PATH = '/scripts/get-gacha-url.ps1';
+const SH_SCRIPT_PATH = '/scripts/get-gacha-url.sh';
+const SGMODULE_PATH = '/scripts/pity-counts.sgmodule';
 
 interface Prefs {
   server?: Partial<Record<GameId, string>>;
@@ -62,12 +64,25 @@ function Step(props: { n: number; title: string; children?: ComponentChildren; p
 function Chips<T extends string>(props: { value: T; options: { id: T; label: string; badge?: string }[]; onChange: (v: T) => void; label: string }) {
   return (
     <div class="chips" role="radiogroup" aria-label={props.label}>
-      {props.options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={props.value === o.id} class="chip-btn" onClick={() => props.onChange(o.id)}>
-          {o.label}
-          {o.badge && <span class="chip-badge">{o.badge}</span>}
-        </button>
-      ))}
+      {props.options.map((o) => {
+        const selected = props.value === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            class={`chip-btn filter-chip ${selected ? 'is-selected' : ''}`}
+            onClick={() => props.onChange(o.id)}
+          >
+            <span class="check-icon" aria-hidden="true">
+              ✓
+            </span>
+            <span>{o.label}</span>
+            {o.badge && <span class="chip-badge">{o.badge}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -160,10 +175,16 @@ export function ImportPage() {
             <Step plain n={next()} title={t('imp.paste')}>
               <UrlForm />
             </Step>
+            <Step n={next()} title={t('imp.step.autoBackup')}>
+              <AutoBackupStep />
+            </Step>
           </>
         )}
         {method === 'capture' && (
           <>
+            <Step plain n={next()} title={t('imp.cap.easyTitle')}>
+              <MobileCaptureHelper platform={platform} />
+            </Step>
             <Step plain n={next()} title={t('guide.mobile.1')} />
             <Step plain n={next()} title={t('imp.cap.open', { where: gameTerm })} />
             <Step plain n={next()} title={t('guide.mobile.3')} />
@@ -172,12 +193,20 @@ export function ImportPage() {
               <UrlForm />
               <p class="notice small">{t('guide.mobile.warn')}</p>
             </Step>
+            <Step n={next()} title={t('imp.step.autoBackup')}>
+              <AutoBackupStep />
+            </Step>
           </>
         )}
         {method === 'file' && (
-          <Step plain n={next()} title={t('imp.file.title')}>
-            <FileImport game={game} serverId={server.id} />
-          </Step>
+          <>
+            <Step plain n={next()} title={t('imp.file.title')}>
+              <FileImport game={game} serverId={server.id} />
+            </Step>
+            <Step n={next()} title={t('imp.step.autoBackup')}>
+              <AutoBackupStep />
+            </Step>
+          </>
         )}
         {method === 'cloud' && (
           <Step plain n={next()} title={t('imp.cloud.title')}>
@@ -185,6 +214,60 @@ export function ImportPage() {
           </Step>
         )}
       </ol>
+    </div>
+  );
+}
+
+/** Step showing Google Drive binding status and explaining automatic backup on import. */
+function AutoBackupStep() {
+  const [connected, setConnected] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!config.googleClientId) {
+      setConnected(false);
+      return;
+    }
+    const refresh = () => void isConnected().then(setConnected);
+    refresh();
+    window.addEventListener(DRIVE_CHANGED, refresh);
+
+    // Handle returning from Google OAuth consent screen to /import
+    const params = new URLSearchParams(location.search);
+    const result = params.get('google');
+    if (result) {
+      history.replaceState(null, '', location.pathname);
+      if (result === 'denied') toast('info', t('drive.denied'));
+      else if (result === 'error') toast('error', t('drive.connectError'), 8000);
+      else if (result === 'connected') {
+        toast('success', t('drive.connectedToast'));
+        refresh();
+      }
+    }
+    return () => window.removeEventListener(DRIVE_CHANGED, refresh);
+  }, []);
+
+  if (!config.googleClientId) {
+    return <p class="notice small">{t('drive.notConfigured')}</p>;
+  }
+
+  return (
+    <div
+      class={`card progress-card auto-backup-card ${connected ? 'is-complete' : ''}`}
+      style={{ '--progress': connected ? 100 : 0 } as Record<string, string | number>}
+    >
+      <p class={connected ? 'sync-ok' : 'muted'}>
+        {connected ? t('imp.autoBackup.bound') : t('imp.autoBackup.unbound')}
+      </p>
+      <div class="button-row">
+        {!connected && connected !== null && (
+          <button type="button" class="button button-small button-primary" onClick={() => connectWithGoogle(undefined, '/import')}>
+            {t('imp.autoBackup.bindBtn')}
+          </button>
+        )}
+        <a class="button button-small" href={href('settings')}>
+          {t('nav.settings')}
+        </a>
+      </div>
     </div>
   );
 }
@@ -211,10 +294,112 @@ function ScriptCommand() {
       <p class="muted small">
         {t('guide.pc.review')}{' '}
         <a href={SCRIPT_PATH} download>
-          {t('guide.pc.download')}
+          <span class="icon-optical-download" aria-hidden="true">⬇</span> {t('guide.pc.download')}
         </a>
       </p>
     </>
+  );
+}
+
+/** Easier packet capture helpers for Android & iOS. */
+function MobileCaptureHelper({ platform }: { platform: Platform }) {
+  const origin = typeof location === 'undefined' ? 'https://www.pitycounts.app.dreamsworld.top' : location.origin;
+  const shCmd = `curl -sL '${origin}${SH_SCRIPT_PATH}' | sh`;
+  const moduleUrl = `${origin}${SGMODULE_PATH}`;
+  const shadowrocketHref = `shadowrocket://install?module=${encodeURIComponent(moduleUrl)}`;
+  const fetcher = useRefetch();
+
+  const copyText = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      toast('success', `${t('common.copied')}: ${val}`);
+    } catch {
+      toast('error', t('common.copyFailed'));
+    }
+  };
+
+  const handleCaptureFile = async (files: FileList | null) => {
+    if (!files?.length) return;
+    for (const file of Array.from(files)) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let rawText = '';
+      // Decode as Latin-1 so binary cache files (data_2) preserve ASCII URLs intact
+      const chunk = 0x8000;
+      for (let i = 0; i < buf.length; i += chunk) {
+        rawText += String.fromCharCode(...buf.subarray(i, i + chunk));
+      }
+      const extracted = extractGachaUrl(rawText);
+      if (extracted && (await fetcher.runUrl(extracted))) {
+        navigate('dashboard');
+        return;
+      }
+    }
+    toast('error', t('url.error.no-url'));
+  };
+
+  const domains = ['hoyoverse.com', 'mihoyo.com', 'getGachaLog', 'authkey='];
+
+  return (
+    <div class="capture-helper-grid">
+      <div class="card capture-helper-card">
+        <div class="capture-helper-title">{t('imp.cap.whitelistTitle')}</div>
+        <p class="muted small">{t('imp.cap.whitelistBody')}</p>
+        <div class="chips">
+          {domains.map((d) => (
+            <button key={d} type="button" class="chip-btn button-small" onClick={() => copyText(d)}>
+              <code>{d}</code>
+              <span class="chip-badge">{t('common.copy')}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {platform !== 'android' && (
+        <div class="card capture-helper-card">
+          <div class="capture-helper-title">{t('imp.cap.iosAutoTitle')}</div>
+          <p class="muted small">{t('imp.cap.iosAutoBody')}</p>
+          <div class="button-row">
+            <a class="button button-small button-primary" href={shadowrocketHref}>
+              {t('imp.cap.iosInstallBtn')}
+            </a>
+            <a class="button button-small" href={SGMODULE_PATH} download>
+              <span class="icon-optical-download" aria-hidden="true">⬇</span> {t('imp.cap.iosDownloadMod')}
+            </a>
+          </div>
+        </div>
+      )}
+
+      {platform !== 'ios' && (
+        <div class="card capture-helper-card">
+          <div class="capture-helper-title">{t('imp.cap.androidShTitle')}</div>
+          <p class="muted small">{t('imp.cap.androidShBody')}</p>
+          <div class="code-row">
+            <code>{shCmd}</code>
+            <button type="button" class="button button-small" onClick={() => copyText(shCmd)}>
+              {t('common.copy')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div class="card capture-helper-card">
+        <div class="capture-helper-title">{t('imp.cap.harTitle')}</div>
+        <p class="muted small">{t('imp.cap.harBody')}</p>
+        <label class="button button-small">
+          <input
+            type="file"
+            accept=".har,.txt,.log,*/*"
+            class="sr-only"
+            disabled={fetcher.busy}
+            onChange={(e) => {
+              const input = e.target as HTMLInputElement;
+              void handleCaptureFile(input.files).finally(() => (input.value = ''));
+            }}
+          />
+          <span>{fetcher.busy ? t('import.fetching', { n: fetcher.progress }) : t('imp.cap.harDrop')}</span>
+        </label>
+      </div>
+    </div>
   );
 }
 
@@ -227,6 +412,22 @@ function UrlForm() {
   } catch {
     detected = undefined;
   }
+
+  // Support automatic import via URL query/hash (#url=... or ?url=... or ?autourl=...)
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const hashStr = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashStr);
+    const autoUrl = searchParams.get('url') ?? searchParams.get('autourl') ?? hashParams.get('url') ?? hashParams.get('autourl');
+    if (autoUrl && looksLikeGachaUrl(autoUrl)) {
+      setUrl(autoUrl);
+      history.replaceState(null, '', location.pathname);
+      void fetcher.runUrl(autoUrl).then((ok) => {
+        if (ok) navigate('dashboard');
+      });
+    }
+  }, []);
+
   const submit = async (e: Event) => {
     e.preventDefault();
     if (await fetcher.runUrl(url)) {
@@ -234,6 +435,25 @@ function UrlForm() {
       navigate('dashboard');
     }
   };
+
+  const pasteAndImport = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      const extracted = extractGachaUrl(clip);
+      if (!extracted) {
+        toast('error', t('import.clipboardEmpty'));
+        return;
+      }
+      setUrl(extracted);
+      if (await fetcher.runUrl(extracted)) {
+        setUrl('');
+        navigate('dashboard');
+      }
+    } catch {
+      toast('error', t('common.copyFailed'));
+    }
+  };
+
   return (
     <form onSubmit={submit} class="stack">
       <label class="sr-only" for="gacha-url">
@@ -252,23 +472,28 @@ function UrlForm() {
         <button type="submit" class="button button-primary" disabled={!looksLikeGachaUrl(url) || fetcher.busy}>
           {fetcher.busy ? t('import.fetching', { n: fetcher.progress }) : t('import.fetch')}
         </button>
-        {detected && <span class="chip">{t('import.detected', { game: t(`game.${detected}`) })}</span>}
+        <button type="button" class="button" disabled={fetcher.busy} onClick={pasteAndImport}>
+          {t('import.pasteAndFetch')}
+        </button>
+        {detected && <span class="chip chip-accent">{t('import.detected', { game: t(`game.${detected}`) })}</span>}
       </div>
       <p class="muted small">{t('import.urlPrivacy')}</p>
     </form>
   );
 }
 
-/** UIGF / SRGF JSON and Excel (paimon.moe layout or our own export). */
+/** UIGF / SRGF JSON, Excel (paimon.moe layout or our own export), and .har / data_2 capture files. */
 function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<ExcelParsed>();
   const [uid, setUid] = useState('');
   const [pendingServer, setPendingServer] = useState(serverId);
+  const fetcher = useRefetch();
 
-  const finish = (accounts: number, added: number) => {
+  const finish = async (accounts: number, added: number) => {
     toast('success', t('import.fileDone', { accounts, n: added }));
+    await autoBackupAfterImport();
     navigate('dashboard');
   };
 
@@ -297,12 +522,23 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
           added += r.added;
           continue;
         }
-        const parsed = parseInterchange(await file.text(), metas);
+        // Check if it's a capture file (.har / .txt / .log / data_2) containing an authkey URL
+        const text = await file.text();
+        if (!/\.json$/i.test(file.name) || text.includes('authkey=')) {
+          const extracted = extractGachaUrl(text);
+          if (extracted && looksLikeGachaUrl(extracted)) {
+            if (await fetcher.runUrl(extracted)) {
+              navigate('dashboard');
+              return;
+            }
+          }
+        }
+        const parsed = parseInterchange(text, metas);
         const r = await applyImport(parsed.accounts);
         accounts += r.accounts;
         added += r.added;
       }
-      finish(accounts, added);
+      await finish(accounts, added);
     } catch (err) {
       const e = err as { name?: string; code?: string };
       const key = e.name === 'ExcelError' ? `excel.error.${e.code}` : err instanceof UigfError ? `uigf.error.${err.code}` : 'uigf.error.invalid';
@@ -323,7 +559,7 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
       const imported = excel.excelToAccount(pending, uid, tz, await ensureMeta(pending.game));
       const r = await applyImport([imported]);
       setPending(undefined);
-      finish(r.accounts, r.added);
+      await finish(r.accounts, r.added);
     } finally {
       setBusy(false);
     }
@@ -378,16 +614,16 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
       >
         <input
           type="file"
-          accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".json,.xlsx,.har,.txt,.log,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           multiple
           class="sr-only"
-          disabled={busy}
+          disabled={busy || fetcher.busy}
           onChange={(e) => {
             const input = e.target as HTMLInputElement;
             void importFiles(input.files).finally(() => (input.value = ''));
           }}
         />
-        <span>{busy ? t('common.loading') : t('import.drop')}</span>
+        <span>{busy || fetcher.busy ? t('common.loading') : t('import.drop')}</span>
       </label>
     </>
   );
@@ -420,7 +656,7 @@ function CloudRestore() {
       <p class="muted">{t('imp.cloud.body')}</p>
       <div class="button-row">
         <button type="button" class="button button-primary" disabled={busy || connected === null} onClick={restore}>
-          {busy ? t('common.working') : t('drive.restore')}
+          <span class="icon-optical-download" aria-hidden="true">⬇</span> {busy ? t('common.working') : t('drive.restore')}
         </button>
         <a class="button" href={href('settings')}>
           {t('nav.settings')}

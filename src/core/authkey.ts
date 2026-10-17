@@ -38,9 +38,22 @@ const KEEP_PARAMS = [
  * captured request, a whole cache dump…). Returns the last match, which is the newest one in
  * webCaches output.
  */
+const GACHA_URL_RE = /https:\/\/(?:(?!https:\/\/)[^\s"'<>\\\x00-\x1f])+?authkey=[^\s"'<>\\\x00-\x1f]+/g;
+
 export function extractGachaUrl(text: string): string | undefined {
-  const matches = text.match(/https:\/\/[^\s"'<>\\\x00-\x1f]+?authkey=[^\s"'<>\\\x00-\x1f]+/g);
-  return matches?.at(-1);
+  const unescaped = text.replace(/\\+\//g, '/').replace(/\\+u0026/gi, '&');
+  const matches = unescaped.match(GACHA_URL_RE);
+  if (matches?.length) return matches.at(-1);
+  if (/https%3A%2F%2F/i.test(unescaped)) {
+    try {
+      const decoded = decodeURIComponent(unescaped);
+      const decMatches = decoded.match(GACHA_URL_RE);
+      return decMatches?.at(-1);
+    } catch {
+      // Ignore malformed URI sequences
+    }
+  }
+  return undefined;
 }
 
 function gameFromBiz(biz: string | undefined): GameId | undefined {

@@ -6,8 +6,18 @@ import type { GachaRecord } from '../core/types';
  * Character / weapon icon from the Fandom wiki, with a rarity-tinted initial as fallback.
  * Fandom rejects hotlinks that carry a Referer, hence referrerpolicy="no-referrer".
  */
-export function ItemIcon({ record, meta, name, size = 28 }: { record: Pick<GachaRecord, 'itemId' | 'rank'>; meta: MetadataIndex; name: string; size?: number }) {
-  const url = meta.iconUrl(record.itemId);
+export function ItemIcon({
+  record,
+  meta,
+  name,
+  size = 28,
+}: {
+  record: Pick<GachaRecord, 'itemId' | 'rank'> & { name?: string };
+  meta: MetadataIndex;
+  name: string;
+  size?: number;
+}) {
+  const url = meta.iconUrl(record.itemId, record.name || name);
   const [failed, setFailed] = useState(false);
   if (!url || failed) {
     return (

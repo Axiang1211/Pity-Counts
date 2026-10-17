@@ -70,7 +70,8 @@ export interface PoolAnalysis {
 
 /** Item category from metadata, falling back to the record's own (localised) item_type. */
 export function itemKind(record: GachaRecord, meta: MetadataIndex | undefined): ItemKind | 'unknown' {
-  const fromMeta = record.itemId ? meta?.item(record.itemId)?.t : undefined;
+  const id = meta ? meta.resolveItemId(record) : record.itemId;
+  const fromMeta = id ? meta?.item(id)?.t : undefined;
   if (fromMeta) return fromMeta;
   const type = record.itemType.toLowerCase();
   if (/character|角色|代理人|agent/.test(type)) return 'character';
