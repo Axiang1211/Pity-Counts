@@ -78,14 +78,19 @@ export function readXlsx(data: Uint8Array): Sheet[] {
       filter: (f) => {
         total += f.originalSize;
         if (total > MAX_UNZIPPED) throw new XlsxError('file too large');
-        return /^(xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml))$/.test(f.name);
+        return /^(xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedstrings\.xml|worksheets\/[^/]+\.xml))$/i.test(f.name);
       },
     });
   } catch (err) {
     if (err instanceof XlsxError) throw err;
     throw new XlsxError('not an xlsx file');
   }
-  const read = (path: string) => (files[path] ? strFromU8(files[path]!) : undefined);
+  const byLower = new Map<string, Uint8Array>();
+  for (const [k, v] of Object.entries(files)) byLower.set(k.toLowerCase(), v);
+  const read = (path: string) => {
+    const buf = files[path] ?? byLower.get(path.toLowerCase());
+    return buf ? strFromU8(buf) : undefined;
+  };
   const workbook = read('xl/workbook.xml');
   if (!workbook) throw new XlsxError('not an xlsx file');
 
@@ -97,12 +102,12 @@ export function readXlsx(data: Uint8Array): Sheet[] {
   }
 
   const shared: string[] = [];
-  for (const m of (read('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push(textOf(m[1]!));
+  for (const m of (read('xl/sharedStrings.xml') ?? '').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)) shared.push(textOf(m[1]!));
 
   const sheets: Sheet[] = [];
   for (const m of workbook.matchAll(/<sheet\b[^>]*>/g)) {
     const name = decodeXml(attr(m[0], 'name') ?? '');
-    const rid = attr(m[0], 'r:id');
+    const rid = attr(m[0], 'r:id') ?? attr(m[0], 'id');
     const xml = rid ? read(rels.get(rid) ?? '') : undefined;
     if (!xml) continue;
     const rows: Cell[][] = [];

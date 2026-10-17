@@ -34,7 +34,7 @@ export const DEFAULT_GAMES: Record<GameId, GameDefinition> = {
       },
       {
         id: '500', gachaTypes: ['500'], fetchTypes: ['500'], kind: 'chronicled',
-        nameKey: 'pool.hk4e.500', ...CHARACTER_90, hideWhenEmpty: true,
+        nameKey: 'pool.hk4e.500', ...CHARACTER_90, featuredRate: 0.5, hideWhenEmpty: true,
       },
       { id: '200', gachaTypes: ['200'], fetchTypes: ['200'], kind: 'standard', nameKey: 'pool.hk4e.200', ...CHARACTER_90 },
       {

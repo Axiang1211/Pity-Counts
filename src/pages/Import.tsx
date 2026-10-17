@@ -505,11 +505,11 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
       let accounts = 0;
       let added = 0;
       for (const file of Array.from(files)) {
-        if (/\.xlsx$/i.test(file.name)) {
+        if (/\.(xlsx|csv)$/i.test(file.name)) {
           const excel = await import('../core/excel');
           const parsed = excel.parseExcel(new Uint8Array(await file.arrayBuffer()));
           if (!parsed.uid) {
-            // paimon.moe files carry no UID: ask, then finish in confirmExcel().
+            // paimon.moe / starrailstation files carry no UID: ask, then finish in confirmExcel().
             setPending(parsed);
             const acc = currentAccount(getState(), parsed.game);
             setUid(acc?.uid ?? '');
@@ -533,6 +533,29 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
             }
           }
         }
+        // Check if it's a Paimon.moe JSON backup (paimon-moe-local-data.json) or Star Rail Station JSON backup
+        const excel = await import('../core/excel');
+        const trackerParsed = excel.parseTrackerJson(text, metas);
+        if (trackerParsed) {
+          if (!trackerParsed.uid) {
+            setPending(trackerParsed);
+            const acc = currentAccount(getState(), trackerParsed.game);
+            setUid(acc?.uid ?? '');
+            setPendingServer(trackerParsed.game === game ? serverId : serverById(trackerParsed.game, undefined).id);
+            return;
+          }
+          const imported = excel.excelToAccount(
+            trackerParsed,
+            trackerParsed.uid,
+            trackerParsed.timezone ?? 8,
+            metas[trackerParsed.game],
+          );
+          const r = await applyImport([imported]);
+          accounts += r.accounts;
+          added += r.added;
+          continue;
+        }
+
         const parsed = parseInterchange(text, metas);
         const r = await applyImport(parsed.accounts);
         accounts += r.accounts;
@@ -599,6 +622,11 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
   return (
     <>
       <p class="muted">{t('imp.file.body')}</p>
+      <div class="card capture-helper-card">
+        <div class="capture-helper-title">{t('imp.file.srsHintTitle')}</div>
+        <p class="muted small">• {t('imp.file.srsHintSrs')}</p>
+        <p class="muted small">• {t('imp.file.srsHintPaimon')}</p>
+      </div>
       <label
         class={`dropzone ${dragging ? 'dropzone-active' : ''}`}
         onDragOver={(e) => {
@@ -614,7 +642,7 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
       >
         <input
           type="file"
-          accept=".json,.xlsx,.har,.txt,.log,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".json,.xlsx,.csv,.har,.txt,.log,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           multiple
           class="sr-only"
           disabled={busy || fetcher.busy}

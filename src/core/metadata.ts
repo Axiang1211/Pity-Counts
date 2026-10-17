@@ -50,6 +50,10 @@ interface ParsedBanner extends MetaBanner {
   end: number;
 }
 
+function normName(s: string): string {
+  return s.trim().toLowerCase().replace(/[\s'’"“”\-_•·.()[\]「」]+/g, '');
+}
+
 /** Runtime index built from one game's metadata. */
 export class MetadataIndex {
   readonly game: GameId;
@@ -57,6 +61,7 @@ export class MetadataIndex {
   private readonly items: Record<string, MetaItem>;
   private readonly banners: Map<string, ParsedBanner[]>;
   private readonly nameIndex = new Map<string, string>();
+  private readonly normNameIndex = new Map<string, string>();
   readonly lastBannerEnd: number;
 
   constructor(game: GameId, meta?: GameMetadata) {
@@ -79,7 +84,10 @@ export class MetadataIndex {
     this.lastBannerEnd = lastEnd;
     for (const [id, item] of Object.entries(this.items)) {
       for (const name of Object.values(item.n)) {
-        if (name && !this.nameIndex.has(name)) this.nameIndex.set(name, id);
+        if (!name) continue;
+        if (!this.nameIndex.has(name)) this.nameIndex.set(name, id);
+        const nk = normName(name);
+        if (nk && !this.normNameIndex.has(nk)) this.normNameIndex.set(nk, id);
       }
     }
   }
@@ -94,21 +102,22 @@ export class MetadataIndex {
 
   /** Genshin's API historically omits item_id; UIGF v4 requires it, so look it up by name. */
   itemIdByName(name: string): string | undefined {
-    return this.nameIndex.get(name);
+    if (!name) return undefined;
+    return this.nameIndex.get(name) ?? this.normNameIndex.get(normName(name));
   }
 
   /** Resolve itemId from record.itemId or fallback to record.name (for records saved before a metadata update). */
   resolveItemId(record: Pick<GachaRecord, 'itemId'> & { name?: string }): string {
     if (record.itemId && this.items[record.itemId]) return record.itemId;
     if (record.name) {
-      const byName = this.nameIndex.get(record.name);
+      const byName = this.itemIdByName(record.name);
       if (byName) return byName;
     }
     return record.itemId;
   }
 
   iconUrl(itemId: string, name?: string): string | undefined {
-    const id = (itemId && this.items[itemId] ? itemId : undefined) ?? (name ? this.nameIndex.get(name) : undefined);
+    const id = (itemId && this.items[itemId] ? itemId : undefined) ?? (name ? this.itemIdByName(name) : undefined);
     const url = id ? this.items[id]?.i : undefined;
     return url && url.startsWith('https://static.wikia.nocookie.net/') ? url : undefined;
   }
