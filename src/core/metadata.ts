@@ -13,7 +13,20 @@ export interface MetaItem {
   n: Partial<Record<MetaLang, string>>;
   /** Icon thumbnail (Fandom wiki, 128px). Must be loaded without a Referer header. */
   i?: string;
+  /** Full-body character art (Fandom wiki, transparent PNG, 1280px wide). Same Referer rule. */
+  a?: string;
 }
+
+/** A character that has full-body art, for the share image background picker. */
+export interface RosterEntry {
+  id: string;
+  rank: 3 | 4 | 5;
+  name: string;
+  icon?: string;
+  art: string;
+}
+
+const WIKIA = 'https://static.wikia.nocookie.net/';
 
 export interface MetaBanner {
   /** Raw gacha_type. */
@@ -119,7 +132,26 @@ export class MetadataIndex {
   iconUrl(itemId: string, name?: string): string | undefined {
     const id = (itemId && this.items[itemId] ? itemId : undefined) ?? (name ? this.itemIdByName(name) : undefined);
     const url = id ? this.items[id]?.i : undefined;
-    return url && url.startsWith('https://static.wikia.nocookie.net/') ? url : undefined;
+    return url && url.startsWith(WIKIA) ? url : undefined;
+  }
+
+  artUrl(itemId: string): string | undefined {
+    const url = this.items[itemId]?.a;
+    return url && url.startsWith(WIKIA) ? url : undefined;
+  }
+
+  /**
+   * Every character of the game that has full-body art — the whole roster, not just what the
+   * player owns — 5★ first, then newest release first (ids grow with each release).
+   */
+  roster(lang: MetaLang): RosterEntry[] {
+    const out: RosterEntry[] = [];
+    for (const [id, item] of Object.entries(this.items)) {
+      const art = item.t === 'character' ? this.artUrl(id) : undefined;
+      if (!art) continue;
+      out.push({ id, rank: item.r, name: item.n[lang] || item.n.en || id, icon: this.iconUrl(id), art });
+    }
+    return out.sort((a, b) => b.rank - a.rank || b.id.length - a.id.length || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   }
 
   displayName(record: Pick<GachaRecord, 'itemId' | 'name'>, lang: MetaLang): string {

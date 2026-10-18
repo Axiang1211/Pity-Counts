@@ -10,7 +10,8 @@
  *
  * Item icons: thumbnail URLs are resolved from the Fandom wikis (Genshin / Star Rail / ZZZ) by
  * file-name convention and confirmed through the MediaWiki API; unresolved items keep no icon and
- * the UI shows a placeholder. Set SKIP_ICONS=1 to skip (previous URLs are kept either way).
+ * the UI shows a placeholder. Characters also get full-body artwork (`a`, used as the share
+ * image background) the same way. Set SKIP_ICONS=1 to skip (previous URLs are kept either way).
  *
  * Then `npm run metadata:publish` pushes the files to Cloudflare KV — no site redeploy needed.
  */
@@ -79,6 +80,20 @@ const ICON_FILE = {
   nap: { character: (n) => `Agent ${n} Icon.png`, weapon: (n) => `W-Engine ${n} Icon.png`, bangboo: (n) => `Bangboo ${n} Icon.png` },
 };
 const ICON_WIDTH = 128;
+/** Full-body character art (transparent PNG cut-outs), drawn behind the share image. */
+const ART_FILE = {
+  hk4e: (n) => `Character ${n} Full Wish.png`,
+  hkrpg: (n) => `Character ${n} Splash Art.png`,
+  nap: (n) => `Agent ${n} Portrait.png`,
+};
+/** Art files that don't follow the convention (both Travelers are called "Traveler"). */
+const ART_TITLE = {
+  hk4e: {
+    10000005: 'Character Aether As Heaven and Earth Are Made Anew Full Wish.png',
+    10000007: 'Character Lumine As Heaven and Earth Are Made Anew Full Wish.png',
+  },
+};
+const ART_WIDTH = 1280;
 
 function cleanWikiName(name) {
   return name.replace(/\[/g, '(').replace(/\]/g, ')').replace(/[{}|#<>]/g, '');
@@ -117,7 +132,7 @@ async function resolveRedirects(game, names) {
 }
 
 /** Ask the wiki which of these File: titles exist; returns title → 128px thumbnail URL. */
-async function lookupIcons(game, titles) {
+async function lookupIcons(game, titles, width = ICON_WIDTH) {
   const found = new Map();
   for (let i = 0; i < titles.length; i += 50) {
     const batch = titles.slice(i, i + 50);
@@ -128,7 +143,7 @@ async function lookupIcons(game, titles) {
       redirects: '1',
       prop: 'imageinfo',
       iiprop: 'url',
-      iiurlwidth: String(ICON_WIDTH),
+      iiurlwidth: String(width),
       titles: batch.map((t) => `File:${t}`).join('|'),
     }).toString();
     const res = await fetch(url, { headers: { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' } });
@@ -187,6 +202,39 @@ async function attachIcons(game, items) {
   }
 }
 
+async function attachArt(game, items) {
+  const previous = (await readPrevious(game))?.items ?? {};
+  for (const [id, item] of Object.entries(items)) if (previous[id]?.a) item.a = previous[id].a;
+  if (process.env.SKIP_ICONS) return;
+  const wanted = new Map(); // file title → item ids
+  for (const [id, item] of Object.entries(items)) {
+    const name = item.n.en;
+    if (item.t !== 'character' || item.a || !name || name === '{NICKNAME}') continue;
+    const title = ART_TITLE[game]?.[id] ?? ART_FILE[game](cleanWikiName(name));
+    wanted.set(title, [...(wanted.get(title) ?? []), id]);
+  }
+  if (!wanted.size) return;
+  try {
+    const found = await lookupIcons(game, [...wanted.keys()], ART_WIDTH);
+    for (const [title, url] of found) for (const id of wanted.get(title) ?? []) items[id].a = url;
+    // ZZZ lists agents by short name ("Velina" → "Velina Airgid"): follow article redirects.
+    const missing = Object.keys(items).filter((id) => items[id].t === 'character' && !items[id].a && items[id].n.en && items[id].n.en !== '{NICKNAME}');
+    if (!missing.length) return;
+    const redirects = await resolveRedirects(game, missing.map((id) => cleanWikiName(items[id].n.en)));
+    const retry = new Map();
+    for (const id of missing) {
+      const full = redirects.get(cleanWikiName(items[id].n.en));
+      if (full) retry.set(ART_FILE[game](cleanWikiName(full)), [...(retry.get(ART_FILE[game](cleanWikiName(full))) ?? []), id]);
+    }
+    if (retry.size) {
+      const again = await lookupIcons(game, [...retry.keys()], ART_WIDTH);
+      for (const [title, url] of again) for (const id of retry.get(title) ?? []) items[id].a = url;
+    }
+  } catch (err) {
+    console.warn(`  art: ${err.message} (keeping previous URLs)`);
+  }
+}
+
 const stable = (value) => JSON.stringify(value);
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
@@ -200,6 +248,7 @@ for (const business of source) {
   if (!(business.Id in BUSINESS)) continue;
   const { game, items, banners } = convert(business);
   await attachIcons(game, items);
+  await attachArt(game, items);
   const withIcon = Object.values(items).filter((x) => x.i).length;
   // `updatedAt` is excluded from the hash so unchanged data keeps the same cache key.
   const body = { schema: 1, game, items, banners };
