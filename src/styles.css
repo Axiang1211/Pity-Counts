@@ -51,9 +51,12 @@
   --share-accent: #e8c26a;
 
   /* Rarity colors for charts */
-  --r3: #3b7dd8;
-  --r4: #7e4bc4;
-  --r5: #c47f15;
+  /* Rarity ramp, validated (dataviz validate_palette.js) against --surface; 2★/1★ only label farm items. */
+  --r1: #8a847c;
+  --r2: #3d9a5f;
+  --r3: #2f9fcf;
+  --r4: #9b47b8;
+  --r5: #b8820e;
   /* Pity number tints */
   --pity-good: #1e8a4c;
   --pity-mid: #9a7b00;
@@ -118,9 +121,11 @@
     --accent: #e5a93c;
     --accent-soft: rgba(229, 169, 60, 0.18);
     --accent-ink: #181408;
-    --r3: #5c9ce6;
-    --r4: #8b80f9;
-    --r5: #e5a93c;
+    --r1: #9a9aa0;
+    --r2: #4fb877;
+    --r3: #2e9ec4;
+    --r4: #b9529f;
+    --r5: #c08a20;
     --pity-good: #34c759;
     --pity-mid: #e5a93c;
     --pity-high: #e05a47;
@@ -1544,6 +1549,12 @@ details summary {
 .swatch.r3 {
   background: var(--r3);
 }
+.swatch.r2 {
+  background: var(--r2);
+}
+.swatch.r1 {
+  background: var(--r1);
+}
 
 /* ---------- 11. Banner History Page ---------- */
 .back-link {
@@ -2660,4 +2671,74 @@ details summary {
   .farm-pity-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ---------- Monthly pulls chart ---------- */
+.monthly-chart {
+  margin-bottom: 16px;
+}
+.monthly-summary {
+  margin: 4px 0 0;
+}
+.monthly-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-top: 8px;
+}
+.monthly-scroll {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.monthly-chart .chart {
+  width: auto;
+  max-width: none;
+}
+.chart .mbar.r3 {
+  fill: var(--r3);
+}
+.chart .mbar.r4 {
+  fill: var(--r4);
+}
+.chart .mbar.r5 {
+  fill: var(--r5);
+}
+.chart .bar-label {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.chart .crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+.chart-tip {
+  position: absolute;
+  top: 6px;
+  transform: translateX(12px);
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-float);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 2;
+}
+.chart-tip.is-flipped {
+  transform: translateX(calc(-100% - 12px));
+}
+.monthly-table summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-top: 6px;
 }

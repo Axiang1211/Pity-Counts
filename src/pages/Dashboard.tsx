@@ -4,6 +4,7 @@ import { DriveSync } from '../components/DriveSync';
 import { ExportPanel } from '../components/ExportPanel';
 import { Highlights } from '../components/Highlights';
 import { LuckCard } from '../components/LuckCard';
+import { MonthlyChart } from '../components/MonthlyChart';
 import { PityHistogram } from '../components/PityHistogram';
 import { PoolCard } from '../components/PoolCard';
 import { PromoSlot } from '../components/PromoSlot';
@@ -151,6 +152,7 @@ export function Dashboard() {
 
       <section aria-labelledby="charts-title">
         <h2 id="charts-title" class="section-title">{t('dashboard.charts')}</h2>
+        <MonthlyChart records={account.records} />
         <div class="pool-grid">
           {analysis.pools
             .filter((p) => p.fiveStars.length > 0)
