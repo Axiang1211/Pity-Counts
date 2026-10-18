@@ -43,7 +43,8 @@ function writePrefs(p: Prefs): void {
 }
 
 function methodsFor(platform: Platform): Method[] {
-  return platform === 'pc' ? ['script', 'capture', 'file', 'cloud'] : ['capture', 'file', 'cloud'];
+  // Packet capture is a phone workflow; on PC the PowerShell script reads the link directly.
+  return platform === 'pc' ? ['script', 'file', 'cloud'] : ['capture', 'file', 'cloud'];
 }
 
 /** Numbered step on the left rail. */
