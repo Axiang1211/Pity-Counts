@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { config } from '../config';
 import { findHighlights } from '../core/highlights';
-import type { MetadataIndex } from '../core/metadata';
+import type { MetadataIndex, RosterEntry } from '../core/metadata';
 import type { AccountAnalysis, PoolAnalysis } from '../core/pity';
 import type { LuckResult } from '../core/probability';
-import { canvasToBlob, drawShareCard, maskUid, shareOrDownload, type ShareCardData, type ShareMvpData } from '../core/share';
+import {
+  canvasToBlob,
+  copyImage,
+  downloadBlob,
+  drawShareCard,
+  MAX_MVPS,
+  maskUid,
+  presetTheme,
+  shareOrDownload,
+  THEME_PRESETS,
+  themeFromColor,
+  type ShareCardData,
+  type ShareTheme,
+} from '../core/share';
 import type { Account, GachaRecord } from '../core/types';
 import { formatNumber, formatPercent, metaLang, t, useLocale } from '../i18n';
 import { toast } from '../state/store';
@@ -24,16 +37,13 @@ function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** Upgrade Fandom thumbnail URL to higher resolution for crisp canvas rendering. */
+/** Larger Fandom thumbnail for crisp canvas avatars. */
 function hiResIconUrl(url: string): string {
-  if (url.includes('static.wikia.nocookie.net') && url.includes('/scale-to-width-down/')) {
-    return url.replace(/\/scale-to-width-down\/\d+/, '/scale-to-width-down/512');
-  }
-  return url;
+  return url.replace(/\/scale-to-width-down\/\d+/, '/scale-to-width-down/256');
 }
 
-/** Load an external or local image with CORS enabled so the canvas is never tainted. */
-function loadCorsImage(url: string): Promise<HTMLImageElement | undefined> {
+/** Fandom sends CORS headers but rejects requests that carry a Referer. */
+function loadImage(url: string): Promise<HTMLImageElement | undefined> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -44,560 +54,603 @@ function loadCorsImage(url: string): Promise<HTMLImageElement | undefined> {
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Preferences (per browser; the MVP choice is per account and not kept)
+
 type UidMode = 'masked' | 'full' | 'hidden';
+type ArtMode = 'none' | 'character' | 'upload';
+type Strength = 'soft' | 'medium' | 'bold';
+const STRENGTH: Record<Strength, number> = { soft: 0.45, medium: 0.75, bold: 1 };
+
+const ELEMENTS = ['header', 'logo', 'tier', 'statTotal', 'statFive', 'statAvg', 'statWin', 'pools', 'recent'] as const;
+type ElementKey = (typeof ELEMENTS)[number];
+
+interface Prefs {
+  theme: string;
+  custom: string;
+  art: ArtMode;
+  artId: string | null;
+  strength: Strength;
+  uid: UidMode;
+  el: Record<ElementKey, boolean>;
+}
+
+const PREFS_KEY = 'pc.share.v2';
+const DEFAULT_PREFS: Prefs = {
+  theme: 'game',
+  custom: '#1f3a5f',
+  art: 'character',
+  artId: null,
+  strength: 'medium',
+  uid: 'masked',
+  el: { header: true, logo: true, tier: true, statTotal: true, statFive: true, statAvg: true, statWin: true, pools: true, recent: true },
+};
+
+function loadPrefs(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<Prefs> | null;
+    if (saved) return { ...DEFAULT_PREFS, ...saved, el: { ...DEFAULT_PREFS.el, ...saved.el } };
+  } catch {
+    /* private mode / blocked storage: defaults */
+  }
+  return DEFAULT_PREFS;
+}
+
+function savePrefs(p: Prefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 
 interface MvpOption {
   id: string;
-  label: string;
   badge: string;
   title: string;
-  subtitle: string;
+  pool: string;
+  date: string;
+  pity?: number;
   records: GachaRecord[];
 }
 
-export function ShareDialog(props: {
-  account: Account;
-  analysis: AccountAnalysis;
-  luck: LuckResult;
-  meta: MetadataIndex;
-  onClose: () => void;
-}) {
+function useMvpOptions(analysis: AccountAnalysis, meta: MetadataIndex, lang: ReturnType<typeof metaLang>): MvpOption[] {
+  return useMemo(() => {
+    const poolName = new Map(analysis.pools.map((p) => [p.rule.id, t(p.rule.nameKey)]));
+    const out: MvpOption[] = [];
+    const seen = new Set<string>();
+    for (const h of findHighlights(analysis.pools)) {
+      if (h.type === 'double-gold') {
+        out.push({
+          id: `dg-${h.poolId}-${h.time}`,
+          badge: t('highlight.double'),
+          title: h.records.map((r) => meta.displayName(r, lang)).join(' + '),
+          pool: poolName.get(h.poolId) ?? '',
+          date: h.time.slice(0, 10),
+          records: h.records.slice(0, 2),
+        });
+      } else {
+        seen.add(h.record.id);
+        out.push({
+          id: `p-${h.record.id}`,
+          badge: t('highlight.early', { n: h.pity }),
+          title: meta.displayName(h.record, lang),
+          pool: poolName.get(h.poolId) ?? '',
+          date: h.record.time.slice(0, 10),
+          pity: h.pity,
+          records: [h.record],
+        });
+      }
+    }
+    // Any other 5★ can be a highlight too, luckiest first.
+    analysis.pools
+      .flatMap((p) => p.fiveStars.map((f) => ({ f, pool: poolName.get(p.rule.id) ?? '' })))
+      .filter(({ f }) => !seen.has(f.record.id))
+      .sort((a, b) => a.f.pity - b.f.pity || (a.f.record.time < b.f.record.time ? 1 : -1))
+      .slice(0, 30)
+      .forEach(({ f, pool }) =>
+        out.push({
+          id: `p-${f.record.id}`,
+          badge: t('share.pityBadge', { n: f.pity }),
+          title: meta.displayName(f.record, lang),
+          pool,
+          date: f.record.time.slice(0, 10),
+          pity: f.pity,
+          records: [f.record],
+        }),
+      );
+    return out;
+  }, [analysis, meta, lang]);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/** Background character picker: the game's whole roster, grouped by rarity, searchable. */
+function RosterPicker({ roster, value, onPick }: { roster: RosterEntry[]; value: string | null; onPick: (id: string) => void }) {
+  const [query, setQuery] = useState('');
+  const [rank, setRank] = useState<0 | 4 | 5>(0);
+  const q = query.trim().toLowerCase();
+  const list = roster.filter((r) => (!rank || r.rank === rank) && (!q || r.name.toLowerCase().includes(q)));
+  const groups = ([5, 4] as const).map((n) => ({ n, items: list.filter((r) => r.rank === n) })).filter((g) => g.items.length);
+  return (
+    <div class="roster">
+      <div class="roster-tools">
+        <input type="search" class="roster-search" placeholder={t('share.art.search')} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+        <div class="segmented share-segmented" role="group" aria-label={t('share.art.rarity')}>
+          {([0, 5, 4] as const).map((n) => (
+            <button key={n} type="button" aria-pressed={rank === n} onClick={() => setRank(n)}>
+              {n ? `${n}★` : t('share.art.all')}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div class="roster-scroll" role="listbox" aria-label={t('share.art.pick')}>
+        {groups.map((g) => (
+          <div key={g.n} role="group" aria-label={`${g.n}★`}>
+            <div class="roster-group-title">{g.n}★</div>
+            <div class="roster-grid">
+              {g.items.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="option"
+                  aria-selected={value === r.id}
+                  class={`roster-item r${r.rank}`}
+                  title={r.name}
+                  onClick={() => onPick(r.id)}
+                >
+                  {r.icon ? (
+                    <img referrerpolicy="no-referrer" src={r.icon} width="44" height="44" alt="" loading="lazy" decoding="async" />
+                  ) : (
+                    <span class="roster-fallback">{r.name.slice(0, 1)}</span>
+                  )}
+                  <span class="roster-name">{r.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        {!groups.length && <p class="muted small">{t('share.art.none')}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Highlight multi-select: removable tags, a counter with the limit, and clear-all. */
+function MvpPicker({ options, selected, onChange, meta, lang }: { options: MvpOption[]; selected: string[]; onChange: (ids: string[]) => void; meta: MetadataIndex; lang: ReturnType<typeof metaLang> }) {
+  const byId = new Map(options.map((o) => [o.id, o]));
+  const toggle = (id: string) => {
+    if (selected.includes(id)) onChange(selected.filter((x) => x !== id));
+    else if (selected.length < MAX_MVPS) onChange([...selected, id]);
+    else toast('info', t('share.mvp.limit', { n: MAX_MVPS }));
+  };
+  if (!options.length) return <p class="muted small">{t('share.mvp.empty')}</p>;
+  return (
+    <div class="mvp-picker">
+      <div class="mvp-tags" aria-live="polite">
+        {selected.map((id) => {
+          const o = byId.get(id);
+          if (!o) return null;
+          return (
+            <span key={id} class="mvp-tag">
+              {o.title}
+              <button type="button" aria-label={t('share.mvp.remove', { name: o.title })} onClick={() => toggle(id)}>
+                ×
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      <div class="mvp-meta small">
+        <span class="muted">{t('share.mvp.count', { n: selected.length, max: MAX_MVPS })}</span>
+        {selected.length > 0 && (
+          <button type="button" class="link-button small" onClick={() => onChange([])}>
+            {t('share.mvp.clear')}
+          </button>
+        )}
+      </div>
+      <ul class="mvp-options" role="listbox" aria-multiselectable="true" aria-label={t('share.mvp.title')}>
+        {options.map((o) => {
+          const on = selected.includes(o.id);
+          return (
+            <li key={o.id} role="option" aria-selected={on}>
+              <button type="button" class={`mvp-option ${on ? 'is-selected' : ''}`} onClick={() => toggle(o.id)}>
+                <span class="mvp-check" aria-hidden="true">
+                  ✓
+                </span>
+                <ItemIcon record={o.records[0]!} meta={meta} name={meta.displayName(o.records[0]!, lang)} size={30} />
+                <span class="mvp-option-text">
+                  <b>{o.title}</b>
+                  <span class="muted">
+                    {o.pool} · {o.date}
+                  </span>
+                </span>
+                <span class="tag tag-won">{o.badge}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export function ShareDialog(props: { account: Account; analysis: AccountAnalysis; luck: LuckResult; meta: MetadataIndex; onClose: () => void }) {
   const { account, analysis, luck, meta, onClose } = props;
   const locale = useLocale();
   const lang = metaLang(locale);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const [busy, setBusy] = useState(false);
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
+  const setPrefs = (patch: Partial<Prefs>) =>
+    setPrefsState((p) => {
+      const next = { ...p, ...patch };
+      savePrefs(next);
+      return next;
+    });
+
+  const roster = useMemo(() => meta.roster(lang), [meta, lang]);
+  const mvpOptions = useMvpOptions(analysis, meta, lang);
+  const [mvpIds, setMvpIds] = useState<string[]>(() => (mvpOptions[0] ? [mvpOptions[0].id] : []));
+
+  // Default art: the player's newest 5★ character that has art, else the newest in the roster.
+  const defaultArtId = useMemo(() => {
+    const newest = analysis.pools
+      .flatMap((p) => p.fiveStars.map((f) => f.record))
+      .sort((a, b) => (a.time < b.time ? 1 : -1))
+      .map((r) => meta.resolveItemId(r))
+      .find((id) => !!meta.artUrl(id));
+    return newest ?? roster[0]?.id ?? null;
+  }, [analysis, meta, roster]);
+  const artId = prefs.artId && meta.artUrl(prefs.artId) ? prefs.artId : defaultArtId;
+
   const [logo, setLogo] = useState<HTMLImageElement>();
-  const [loadedIcons, setLoadedIcons] = useState<Record<string, HTMLImageElement>>({});
-  const [customBgImg, setCustomBgImg] = useState<HTMLImageElement>();
-
-  // 1. UID visibility mode
-  const [uidMode, setUidMode] = useState<UidMode>('masked');
-
-  // 2. Candidate MVP Highlights (Highlights first, then other 5★ pulls so user always has choices)
-  const mvpOptions = useMemo<MvpOption[]>(() => {
-    const poolNameById = new Map(analysis.pools.map((p) => [p.rule.id, t(p.rule.nameKey)]));
-    const rawHighlights = findHighlights(analysis.pools);
-    const out: MvpOption[] = [];
-    const seenKeys = new Set<string>();
-
-    rawHighlights.forEach((h, idx) => {
-      const poolName = poolNameById.get(h.poolId) ?? '';
-      if (h.type === 'double-gold') {
-        const names = h.records.map((r) => meta.displayName(r, lang)).join(' + ');
-        const date = h.time.slice(0, 10);
-        const badge = t('highlight.double');
-        const key = `dg-${h.poolId}-${h.time}`;
-        seenKeys.add(key);
-        out.push({
-          id: `hl-${idx}-${key}`,
-          label: `[${badge}] ${names} (${date})`,
-          badge,
-          title: names,
-          subtitle: `${poolName} · ${date}`,
-          records: h.records.slice(0, 2),
-        });
-      } else {
-        const name = meta.displayName(h.record, lang);
-        const date = h.record.time.slice(0, 10);
-        const badge = t('highlight.early', { n: h.pity });
-        seenKeys.add(h.record.id);
-        out.push({
-          id: `hl-${idx}-${h.record.id}`,
-          label: `[${badge}] ${name} (${date})`,
-          badge,
-          title: name,
-          subtitle: `${poolName} · ${date}`,
-          records: [h.record],
-        });
-      }
-    });
-
-    // Append other 5★ pulls sorted by lowest pity so user can showcase any favorite pull
-    const extraPulls = analysis.pools
-      .flatMap((p) => p.fiveStars.map((f) => ({ ...f, poolName: t(p.rule.nameKey) })))
-      .filter((f) => !seenKeys.has(f.record.id))
-      .sort((a, b) => a.pity - b.pity || (a.record.id < b.record.id ? 1 : -1))
-      .slice(0, 15);
-
-    extraPulls.forEach((f) => {
-      const name = meta.displayName(f.record, lang);
-      const date = f.record.time.slice(0, 10);
-      const badge = t('highlight.early', { n: f.pity });
-      out.push({
-        id: `pull-${f.record.id}`,
-        label: `[${badge}] ${name} (${date})`,
-        badge,
-        title: name,
-        subtitle: `${f.poolName} · ${date}`,
-        records: [f.record],
-      });
-    });
-
-    return out;
-  }, [analysis, meta, lang, locale]);
-
-  // 3. Unique 5★ characters/weapons for background selection
-  const bgCandidates = useMemo(() => {
-    const map = new Map<string, { key: string; name: string; record: GachaRecord }>();
-    const allFive = analysis.pools
-      .flatMap((p) => p.fiveStars.map((f) => f.record))
-      .sort((a, b) => (a.id < b.id ? 1 : -1));
-    // Prioritize characters first, then weapons
-    const sorted = [
-      ...allFive.filter((r) => r.itemType === 'character'),
-      ...allFive.filter((r) => r.itemType !== 'character'),
-    ];
-    for (const r of sorted) {
-      const name = meta.displayName(r, lang);
-      if (!map.has(name)) {
-        map.set(name, { key: r.id, name, record: r });
-      }
-    }
-    return [...map.values()];
-  }, [analysis, meta, lang]);
-
-  const [selectedMvpId, setSelectedMvpId] = useState<string>(() => mvpOptions[0]?.id ?? '');
-  const [selectedBgKey, setSelectedBgKey] = useState<string>(() => bgCandidates[0]?.key ?? 'none');
-
-  // Keep defaults valid when account/options change
-  useEffect(() => {
-    if (mvpOptions.length > 0 && !mvpOptions.some((m) => m.id === selectedMvpId)) {
-      setSelectedMvpId(mvpOptions[0]!.id);
-    }
-  }, [mvpOptions, selectedMvpId]);
-
-  useEffect(() => {
-    if (selectedBgKey !== 'none' && selectedBgKey !== 'custom' && !bgCandidates.some((c) => c.key === selectedBgKey)) {
-      setSelectedBgKey(bgCandidates[0]?.key ?? 'none');
-    }
-  }, [bgCandidates, selectedBgKey]);
-
-  // 4. Customizable Element Toggles
-  const [elements, setElements] = useState({
-    showLogo: true,
-    showBg: true,
-    showTier: true,
-    showMvp: mvpOptions.length > 0,
-    showStatTotal: true,
-    showStatFive: true,
-    showStatAvg: true,
-    showStatWin: true,
-    showPools: true,
-    showRecent: true,
-    showFooter: true,
-  });
-
-  const toggleEl = (key: keyof typeof elements) => {
-    setElements((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  // Load site logo
-  useEffect(() => {
-    const img = new Image();
-    img.onload = () => setLogo(img);
-    img.src = '/brand/logo-512.webp';
-  }, []);
-
-  // Load CORS-safe icons for background character, MVP records, and recent 5★ chips
-  useEffect(() => {
-    let cancelled = false;
-    const recordsToLoad: GachaRecord[] = [];
-    const bgCand = bgCandidates.find((c) => c.key === selectedBgKey);
-    if (bgCand) recordsToLoad.push(bgCand.record);
-    const mvpOpt = mvpOptions.find((m) => m.id === selectedMvpId);
-    if (mvpOpt) recordsToLoad.push(...mvpOpt.records);
-    const recentRecords = analysis.pools
-      .flatMap((p) => p.fiveStars.map((f) => f.record))
-      .sort((a, b) => (a.id < b.id ? 1 : -1))
-      .slice(0, 10);
-    recordsToLoad.push(...recentRecords);
-
-    (async () => {
-      const updates: Record<string, HTMLImageElement> = {};
-      for (const r of recordsToLoad) {
-        const rawUrl = meta.iconUrl(r.itemId, r.name || meta.displayName(r, lang));
-        if (!rawUrl || loadedIcons[rawUrl]) continue;
-        const hiUrl = hiResIconUrl(rawUrl);
-        const img = (hiUrl !== rawUrl ? await loadCorsImage(hiUrl) : undefined) ?? (await loadCorsImage(rawUrl));
-        if (img) updates[rawUrl] = img;
-      }
-      if (!cancelled && Object.keys(updates).length > 0) {
-        setLoadedIcons((prev) => ({ ...prev, ...updates }));
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBgKey, selectedMvpId, bgCandidates, mvpOptions, analysis, meta, lang]);
+  const [art, setArt] = useState<{ id: string; img: HTMLImageElement }>();
+  const [artLoading, setArtLoading] = useState(false);
+  const [upload, setUpload] = useState<HTMLImageElement>();
+  const [icons, setIcons] = useState<Record<string, HTMLImageElement>>({});
+  const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
 
   useEffect(() => {
     dialogRef.current?.showModal();
+    void loadImage('/brand/logo-256.webp').then((img) => img && setLogo(img));
   }, []);
 
-  // Upload custom background image handler
-  const onUploadBg = (e: Event) => {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      setCustomBgImg(img);
-      setSelectedBgKey('custom');
-      setElements((prev) => ({ ...prev, showBg: true }));
+  // Full-body art for the chosen character.
+  useEffect(() => {
+    if (prefs.art !== 'character' || !artId || art?.id === artId) return;
+    const url = meta.artUrl(artId);
+    if (!url) return;
+    let cancelled = false;
+    setArtLoading(true);
+    void loadImage(url).then((img) => {
+      if (cancelled) return;
+      setArtLoading(false);
+      if (img) setArt({ id: artId, img });
+      else toast('error', t('share.art.failed'));
+    });
+    return () => {
+      cancelled = true;
     };
-    img.src = url;
-  };
+  }, [prefs.art, artId, meta]);
 
-  // Draw canvas whenever any customization changes
+  // Avatars for the chosen highlights and the recent 5★ chips.
+  const recentRecords = useMemo(
+    () =>
+      analysis.pools
+        .flatMap((p) => p.fiveStars)
+        .sort((a, b) => (a.record.time < b.record.time ? 1 : a.record.time > b.record.time ? -1 : 0))
+        .slice(0, 10),
+    [analysis],
+  );
+  useEffect(() => {
+    const wanted = [...mvpIds.flatMap((id) => mvpOptions.find((o) => o.id === id)?.records ?? []), ...recentRecords.map((f) => f.record)];
+    const urls = [...new Set(wanted.map((r) => meta.iconUrl(r.itemId, r.name)).filter((u): u is string => !!u))].filter((u) => !icons[u]);
+    if (!urls.length) return;
+    let cancelled = false;
+    void Promise.all(urls.map(async (u) => [u, (await loadImage(hiResIconUrl(u))) ?? (await loadImage(u))] as const)).then((pairs) => {
+      if (cancelled) return;
+      const got = Object.fromEntries(pairs.filter((p): p is readonly [string, HTMLImageElement] => !!p[1]));
+      if (Object.keys(got).length) setIcons((prev) => ({ ...prev, ...got }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mvpIds, mvpOptions, recentRecords, meta]);
+
+  const theme: ShareTheme = useMemo(() => {
+    const gameAccent = cssVar('--share-accent') || '#e8c26a';
+    if (prefs.theme === 'custom') return themeFromColor(prefs.custom, gameAccent);
+    const preset = THEME_PRESETS.find((p) => p.id === prefs.theme);
+    if (preset) return presetTheme(preset);
+    return presetTheme({ from: cssVar('--share-from') || '#101626', to: cssVar('--share-to') || '#26304a', accent: gameAccent });
+  }, [prefs.theme, prefs.custom, account.game]);
+
+  // Redraw on every change.
   useEffect(() => {
     if (!canvasRef.current) return;
+    const iconFor = (r: GachaRecord) => {
+      const u = meta.iconUrl(r.itemId, r.name);
+      return u ? icons[u] : undefined;
+    };
     const trials = analysis.pools.reduce((s, p) => s + p.wins + p.losses, 0);
     const wins = analysis.pools.reduce((s, p) => s + p.wins, 0);
-    const iconFor = (r: GachaRecord) => {
-      const u = meta.iconUrl(r.itemId, r.name || meta.displayName(r, lang));
-      return u ? loadedIcons[u] : undefined;
-    };
+    const el = prefs.el;
+    const stats: ShareCardData['stats'] = [];
+    if (el.statTotal) stats.push({ label: t('summary.totalPulls'), value: formatNumber(analysis.totalPulls) });
+    if (el.statFive) stats.push({ label: t('summary.fiveStars'), value: formatNumber(analysis.totalFiveStars) });
+    if (el.statAvg) stats.push({ label: t('summary.avgPity'), value: luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1) });
+    if (el.statWin) stats.push({ label: t('summary.winRate'), value: trials ? formatPercent(wins / trials, 0) : '—' });
 
-    // UID label based on user choice
-    const uidLabel =
-      uidMode === 'hidden'
-        ? ''
-        : uidMode === 'full'
-          ? `UID ${account.uid}`
-          : `UID ${maskUid(account.uid)}`;
-
-    // Filtered stats based on user toggles
-    const stats: Array<{ label: string; value: string }> = [];
-    if (elements.showStatTotal) stats.push({ label: t('summary.totalPulls'), value: formatNumber(analysis.totalPulls) });
-    if (elements.showStatFive) stats.push({ label: t('summary.fiveStars'), value: formatNumber(analysis.totalFiveStars) });
-    if (elements.showStatAvg) {
-      stats.push({ label: t('summary.avgPity'), value: luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1) });
-    }
-    if (elements.showStatWin) {
-      stats.push({ label: t('summary.winRate'), value: trials ? formatPercent(wins / trials, 0) : '—' });
-    }
-
-    // MVP Highlight data
-    const activeMvpOpt = mvpOptions.find((m) => m.id === selectedMvpId) ?? mvpOptions[0];
-    const mvpData: ShareMvpData | undefined =
-      elements.showMvp && activeMvpOpt
-        ? {
-            heading: t('share.mvpHeading'),
-            badge: activeMvpOpt.badge,
-            title: activeMvpOpt.title,
-            subtitle: activeMvpOpt.subtitle,
-            icons: activeMvpOpt.records
-              .map((r) => iconFor(r))
-              .filter((img): img is HTMLImageElement => !!img),
-          }
-        : undefined;
-
-    // Background image & character info
-    let bgImage: CanvasImageSource | undefined;
-    let bgMode: 'character' | 'cover' = 'character';
-    let bgCharName: string | undefined;
-
-    if (elements.showBg) {
-      if (selectedBgKey === 'custom' && customBgImg) {
-        bgImage = customBgImg;
-        bgMode = 'cover';
-      } else if (selectedBgKey !== 'none') {
-        const cand = bgCandidates.find((c) => c.key === selectedBgKey);
-        if (cand) {
-          bgImage = iconFor(cand.record);
-          bgMode = 'character';
-          bgCharName = cand.name;
-        }
-      }
-    }
-
-    const recent = elements.showRecent
-      ? analysis.pools
-          .flatMap((p) => p.fiveStars.map((f) => ({ ...f, pool: p })))
-          .sort((a, b) => (a.record.id < b.record.id ? 1 : -1))
-          .slice(0, 10)
-          .map((f) => ({
-            name: meta.displayName(f.record, lang),
-            pity: f.pity,
-            featured: f.featured,
-            icon: iconFor(f.record),
-          }))
-      : [];
-
-    const pools = elements.showPools
-      ? analysis.pools
-          .filter((p) => p.total > 0 && p.rule.kind !== 'beginner')
-          .map((p) => ({ name: t(p.rule.nameKey), pity: p.pity, hardPity: p.rule.hardPity, status: shortStatus(p) }))
-      : [];
-
+    const artImage = prefs.art === 'upload' ? upload : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
     const data: ShareCardData = {
-      title: t('app.name'),
+      brand: t('app.name'),
       gameName: t(`game.${account.game}`),
-      uidLabel,
-      tier: luck.tier,
-      tierCaption: `${t(`luck.tier.${luck.tier}`)} · ${t('luck.beat', { pct: formatPercent(luck.percentile, 0) })}`,
-      showTier: elements.showTier,
-      mvp: mvpData,
+      showHeader: el.header,
+      uidLabel: prefs.uid === 'hidden' ? '' : `UID ${prefs.uid === 'full' ? account.uid : maskUid(account.uid)}`,
+      tier: el.tier
+        ? { letter: luck.tier, name: t(`luck.tier.${luck.tier}`), detail: t('luck.beat', { pct: formatPercent(luck.percentile, 0) }) }
+        : undefined,
+      mvpHeading: t('share.mvp.heading'),
+      mvps: mvpIds
+        .map((id) => mvpOptions.find((o) => o.id === id))
+        .filter((o): o is MvpOption => !!o)
+        .map((o) => ({
+          badge: o.badge,
+          title: o.title,
+          pool: o.pool,
+          date: o.date,
+          pityLabel: o.pity === undefined ? undefined : t('share.pityLabel', { n: o.pity }),
+          icons: o.records.map(iconFor).filter((i): i is HTMLImageElement => !!i),
+        })),
       stats,
-      pools,
+      pools: el.pools
+        ? analysis.pools
+            .filter((p) => p.total > 0 && p.rule.kind !== 'beginner')
+            .map((p) => ({ name: t(p.rule.nameKey), pity: p.pity, hardPity: p.rule.hardPity, status: shortStatus(p) }))
+        : [],
       recentHeading: t('share.recent'),
-      recent,
-      footer: `${config.siteUrl} · ${t('share.footer')}`,
-      showFooter: elements.showFooter,
-      logo,
-      showLogo: elements.showLogo,
-      bgImage,
-      bgMode,
-      bgCharName,
-      theme: {
-        from: cssVar('--share-from') || '#101626',
-        to: cssVar('--share-to') || '#26304a',
-        accent: cssVar('--share-accent') || '#e8c26a',
-        text: '#ffffff',
-        muted: 'rgba(255,255,255,0.72)',
-        card: 'rgba(255,255,255,0.10)',
-      },
+      recent: el.recent
+        ? recentRecords.map((f) => ({ name: meta.displayName(f.record, lang), pity: f.pity, featured: f.featured, icon: iconFor(f.record) }))
+        : [],
+      watermark: `${config.siteUrl} · ${t('share.footer')}`,
+      logo: el.logo ? logo : undefined,
+      art: artImage ? { image: artImage, mode: prefs.art === 'upload' ? 'cover' : 'character', strength: STRENGTH[prefs.strength] } : undefined,
+      theme,
     };
     drawShareCard(canvasRef.current, data);
-  }, [
-    locale,
-    lang,
-    account,
-    analysis,
-    luck,
-    meta,
-    logo,
-    loadedIcons,
-    customBgImg,
-    uidMode,
-    elements,
-    selectedMvpId,
-    selectedBgKey,
-    mvpOptions,
-    bgCandidates,
-  ]);
+  }, [locale, lang, account, analysis, luck, meta, logo, icons, art, artId, upload, prefs, mvpIds, mvpOptions, recentRecords, theme]);
 
-  const share = async () => {
+  // Press Tilt on the preview: lean toward the finger, glow gathers under it, spring back.
+  const onTilt = (e: PointerEvent) => {
+    const el = tiltRef.current;
+    if (!el || !(e.buttons & 1) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const r = el.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    el.style.transform = `perspective(900px) rotateX(${((0.5 - y / r.height) * 10).toFixed(2)}deg) rotateY(${((x / r.width - 0.5) * 10).toFixed(2)}deg) scale(0.98)`;
+    el.style.setProperty('--glow-x', `${x}px`);
+    el.style.setProperty('--glow-y', `${y}px`);
+    el.classList.add('is-pressed');
+  };
+  const endTilt = () => {
+    const el = tiltRef.current;
+    if (!el) return;
+    el.style.transform = '';
+    el.classList.remove('is-pressed');
+  };
+
+  const onUpload = (e: Event) => {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      setUpload(img);
+      setPrefs({ art: 'upload' });
+    };
+    img.src = URL.createObjectURL(file);
+  };
+
+  const withBlob = async (fn: (blob: Blob) => Promise<void>) => {
     if (!canvasRef.current) return;
     setBusy(true);
+    setMenu(false);
     try {
-      const blob = await canvasToBlob(canvasRef.current);
-      const how = await shareOrDownload(blob, `pity-counts-${account.game}.png`, t('share.text'));
-      if (how === 'downloaded') toast('success', t('share.downloaded'));
+      await fn(await canvasToBlob(canvasRef.current));
     } catch {
       toast('error', t('share.failed'));
     } finally {
       setBusy(false);
     }
   };
+  const filename = `pity-counts-${account.game}.png`;
+  const share = () =>
+    withBlob(async (blob) => {
+      if ((await shareOrDownload(blob, filename, t('share.text'))) === 'downloaded') toast('success', t('share.downloaded'));
+    });
+  const download = () =>
+    withBlob(async (blob) => {
+      downloadBlob(blob, filename);
+      toast('success', t('share.downloaded'));
+    });
+  const copy = () =>
+    withBlob(async (blob) => {
+      const ok = await copyImage(blob);
+      toast(ok ? 'success' : 'error', t(ok ? 'share.copied' : 'share.copyFailed'));
+    });
 
-  const heroFocusMode =
-    elements.showTier && elements.showMvp ? 'both' : elements.showMvp ? 'mvp' : 'tier';
-
-  const setHeroFocus = (mode: 'tier' | 'mvp' | 'both') => {
-    setElements((prev) => ({
-      ...prev,
-      showTier: mode === 'tier' || mode === 'both',
-      showMvp: mode === 'mvp' || mode === 'both',
-    }));
-  };
+  const toggleEl = (k: ElementKey) => setPrefs({ el: { ...prefs.el, [k]: !prefs.el[k] } });
+  const gameSwatch = `linear-gradient(135deg, ${cssVar('--share-from') || '#101626'}, ${cssVar('--share-to') || '#26304a'})`;
 
   return (
     <dialog ref={dialogRef} class="dialog share-dialog" onClose={onClose}>
       <div class="share-dialog-header">
         <h2>{t('share.title')}</h2>
-        <button type="button" class="button button-small" onClick={() => dialogRef.current?.close()}>
-          {t('common.close')}
+        <button type="button" class="icon-button" aria-label={t('common.close')} onClick={() => dialogRef.current?.close()}>
+          ✕
         </button>
       </div>
 
       <div class="share-studio">
         <div class="share-preview-pane">
-          <canvas ref={canvasRef} class="share-preview" aria-label={t('share.previewAria')} />
+          <div ref={tiltRef} class="share-tilt" onPointerDown={onTilt} onPointerMove={onTilt} onPointerUp={endTilt} onPointerLeave={endTilt} onPointerCancel={endTilt}>
+            <canvas ref={canvasRef} class="share-preview" aria-label={t('share.previewAria')} />
+            <span class="share-tilt-glow" aria-hidden="true" />
+          </div>
+          {artLoading && <p class="muted small share-loading">{t('share.art.loading')}</p>}
         </div>
 
         <div class="share-controls-pane">
-          <h3 class="share-section-heading">{t('share.customizeTitle')}</h3>
-
-          {/* 1. UID Visibility Control */}
-          <div class="share-control-group">
-            <label class="share-control-label">{t('share.uidMode')}</label>
-            <div class="segmented share-segmented">
-              <button
-                type="button"
-                aria-pressed={uidMode === 'masked'}
-                onClick={() => setUidMode('masked')}
-              >
-                {t('share.uidMasked')}
+          {/* Colour */}
+          <section class="share-section">
+            <h3>{t('share.sec.theme')}</h3>
+            <div class="swatches" role="radiogroup" aria-label={t('share.sec.theme')}>
+              <button type="button" role="radio" aria-checked={prefs.theme === 'game'} class="swatch-btn" onClick={() => setPrefs({ theme: 'game' })}>
+                <span class="swatch-dot" style={{ background: gameSwatch }} />
+                <span class="check-icon" aria-hidden="true">
+                  ✓
+                </span>
+                {t('share.theme.game')}
               </button>
-              <button
-                type="button"
-                aria-pressed={uidMode === 'full'}
-                onClick={() => setUidMode('full')}
-              >
-                {t('share.uidFull')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={uidMode === 'hidden'}
-                onClick={() => setUidMode('hidden')}
-              >
-                {t('share.uidHidden')}
-              </button>
-            </div>
-          </div>
-
-          {/* 2. Hero / MVP Spotlight Mode & Highlight Selector */}
-          <div class="share-control-group">
-            <label class="share-control-label">{t('share.mvpFocus')}</label>
-            <div class="segmented share-segmented">
-              <button
-                type="button"
-                aria-pressed={heroFocusMode === 'tier'}
-                onClick={() => setHeroFocus('tier')}
-              >
-                {t('share.focusTier')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={heroFocusMode === 'mvp'}
-                onClick={() => setHeroFocus('mvp')}
-                disabled={mvpOptions.length === 0}
-              >
-                {t('share.focusMvp')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={heroFocusMode === 'both'}
-                onClick={() => setHeroFocus('both')}
-                disabled={mvpOptions.length === 0}
-              >
-                {t('share.focusBoth')}
-              </button>
-            </div>
-
-            {elements.showMvp && mvpOptions.length > 0 && (
-              <div class="share-subcontrol">
-                <label class="muted small" htmlFor="share-mvp-select">
-                  {t('share.mvpSelect')}
-                </label>
-                <select
-                  id="share-mvp-select"
-                  value={selectedMvpId}
-                  onChange={(e) => setSelectedMvpId((e.currentTarget as HTMLSelectElement).value)}
-                >
-                  {mvpOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {/* 3. Background Character / Custom Image Picker */}
-          <div class="share-control-group">
-            <label class="share-control-label">{t('share.bgChar')}</label>
-            <div class="share-bg-strip" role="radiogroup" aria-label={t('share.bgChar')}>
-              <button
-                type="button"
-                class="share-bg-pill"
-                aria-checked={!elements.showBg || selectedBgKey === 'none'}
-                onClick={() => {
-                  setSelectedBgKey('none');
-                  setElements((prev) => ({ ...prev, showBg: false }));
-                }}
-              >
-                {t('share.bgNone')}
-              </button>
-
-              <button
-                type="button"
-                class="share-bg-pill"
-                aria-checked={elements.showBg && selectedBgKey === 'custom'}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                + {t('share.bgUpload')}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                style="display:none"
-                onChange={onUploadBg}
-              />
-
-              {bgCandidates.map((c) => {
-                const active = elements.showBg && selectedBgKey === c.key;
-                return (
-                  <button
-                    key={c.key}
-                    type="button"
-                    class="share-bg-avatar-btn"
-                    title={c.name}
-                    aria-checked={active}
-                    onClick={() => {
-                      setSelectedBgKey(c.key);
-                      setElements((prev) => ({ ...prev, showBg: true }));
-                    }}
-                  >
-                    <ItemIcon record={c.record} meta={meta} name={c.name} size={34} />
-                    <span class="share-bg-avatar-name">{c.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4. Customizable Element Visibility Chips */}
-          <div class="share-control-group">
-            <label class="share-control-label">{t('share.elements')}</label>
-            <div class="chips share-element-chips">
-              {(
-                [
-                  ['showLogo', 'share.el.logo'],
-                  ['showBg', 'share.el.bg'],
-                  ['showTier', 'share.el.tier'],
-                  ['showMvp', 'share.el.mvp'],
-                  ['showStatTotal', 'share.el.statTotal'],
-                  ['showStatFive', 'share.el.statFive'],
-                  ['showStatAvg', 'share.el.statAvg'],
-                  ['showStatWin', 'share.el.statWin'],
-                  ['showPools', 'share.el.pools'],
-                  ['showRecent', 'share.el.recent'],
-                  ['showFooter', 'share.el.footer'],
-                ] as const
-              ).map(([key, labelKey]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="checkbox"
-                  class="chip-btn share-chip-btn"
-                  aria-checked={elements[key]}
-                  onClick={() => toggleEl(key)}
-                >
-                  <span aria-hidden="true">{elements[key] ? '✓' : '+'}</span>
-                  <span>{t(labelKey)}</span>
+              {THEME_PRESETS.map((p) => (
+                <button key={p.id} type="button" role="radio" aria-checked={prefs.theme === p.id} class="swatch-btn" onClick={() => setPrefs({ theme: p.id })}>
+                  <span class="swatch-dot" style={{ background: `linear-gradient(135deg, ${p.from}, ${p.to})`, boxShadow: `inset 0 0 0 3px ${p.accent}` }} />
+                  <span class="check-icon" aria-hidden="true">
+                    ✓
+                  </span>
+                  {t(p.nameKey)}
                 </button>
               ))}
+              <label class={`swatch-btn swatch-custom ${prefs.theme === 'custom' ? 'is-on' : ''}`}>
+                <input
+                  type="color"
+                  value={prefs.custom}
+                  aria-label={t('share.theme.custom')}
+                  onInput={(e) => setPrefs({ theme: 'custom', custom: (e.target as HTMLInputElement).value })}
+                  onClick={() => setPrefs({ theme: 'custom' })}
+                />
+                <span class="check-icon" aria-hidden="true">
+                  ✓
+                </span>
+                {t('share.theme.custom')}
+              </label>
             </div>
-          </div>
+          </section>
+
+          {/* Background art */}
+          <section class="share-section">
+            <h3>{t('share.sec.art')}</h3>
+            <div class="segmented share-segmented" role="group" aria-label={t('share.sec.art')}>
+              <button type="button" aria-pressed={prefs.art === 'none'} onClick={() => setPrefs({ art: 'none' })}>
+                {t('share.art.off')}
+              </button>
+              <button type="button" aria-pressed={prefs.art === 'character'} onClick={() => setPrefs({ art: 'character' })} disabled={!roster.length}>
+                {t('share.art.character')}
+              </button>
+              <button type="button" aria-pressed={prefs.art === 'upload'} onClick={() => (upload ? setPrefs({ art: 'upload' }) : fileRef.current?.click())}>
+                {t('share.art.upload')}
+              </button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={onUpload} />
+            {prefs.art !== 'none' && (
+              <div class="share-row">
+                <span class="muted small">{t('share.art.strength')}</span>
+                <div class="segmented share-segmented" role="group" aria-label={t('share.art.strength')}>
+                  {(['soft', 'medium', 'bold'] as const).map((s) => (
+                    <button key={s} type="button" aria-pressed={prefs.strength === s} onClick={() => setPrefs({ strength: s })}>
+                      {t(`share.art.${s}`)}
+                    </button>
+                  ))}
+                </div>
+                {prefs.art === 'upload' && (
+                  <button type="button" class="link-button small" onClick={() => fileRef.current?.click()}>
+                    {t('share.art.replace')}
+                  </button>
+                )}
+              </div>
+            )}
+            {prefs.art === 'character' && <RosterPicker roster={roster} value={artId} onPick={(id) => setPrefs({ artId: id })} />}
+          </section>
+
+          {/* Highlights */}
+          <section class="share-section">
+            <h3>{t('share.mvp.title')}</h3>
+            <p class="muted small">{t('share.mvp.hint')}</p>
+            <MvpPicker options={mvpOptions} selected={mvpIds} onChange={setMvpIds} meta={meta} lang={lang} />
+          </section>
+
+          {/* Elements */}
+          <section class="share-section">
+            <h3>{t('share.sec.elements')}</h3>
+            <div class="chips share-element-chips">
+              {ELEMENTS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={prefs.el[k]}
+                  class={`chip-btn filter-chip ${prefs.el[k] ? 'is-selected' : ''}`}
+                  onClick={() => toggleEl(k)}
+                >
+                  <span class="check-icon" aria-hidden="true">
+                    ✓
+                  </span>
+                  {t(`share.el.${k}`)}
+                </button>
+              ))}
+              <span class="chip-btn chip-locked" title={t('share.el.watermarkHint')}>
+                🔒 {t('share.el.watermark')}
+              </span>
+            </div>
+            <div class="share-row">
+              <span class="muted small">{t('share.uidMode')}</span>
+              <div class="segmented share-segmented" role="group" aria-label={t('share.uidMode')}>
+                {(['masked', 'full', 'hidden'] as const).map((m) => (
+                  <button key={m} type="button" aria-pressed={prefs.uid === m} onClick={() => setPrefs({ uid: m })}>
+                    {t(`share.uid.${m}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
       <div class="dialog-actions">
-        <button type="button" class="button" onClick={() => dialogRef.current?.close()}>
-          {t('common.close')}
-        </button>
-        <button type="button" class="button button-primary" onClick={share} disabled={busy}>
-          {t('share.action')}
-        </button>
+        <div class="split-button">
+          <button type="button" class="button button-primary split-main" onClick={() => void share()} disabled={busy}>
+            {t('share.action')}
+          </button>
+          <button
+            type="button"
+            class="button button-primary split-toggle"
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            aria-label={t('share.more')}
+            onClick={() => setMenu(!menu)}
+            disabled={busy}
+          >
+            ⌄
+          </button>
+          {menu && (
+            <div class="split-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => void download()}>
+                {t('share.download')}
+              </button>
+              <button type="button" role="menuitem" onClick={() => void copy()}>
+                {t('share.copy')}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </dialog>
   );

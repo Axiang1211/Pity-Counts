@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decryptJson, DecryptError, encryptJson } from '../src/core/crypto';
 import { guessTimezone, normaliseGachaType, normaliseRank } from '../src/core/games';
-import { drawShareCard, maskUid, type ShareCardData } from '../src/core/share';
+import { artRect, contrast, drawShareCard, H, maskUid, mvpLayout, parseHex, presetTheme, THEME_PRESETS, themeFromColor, W, type ShareCardData } from '../src/core/share';
 import { isAuthKeyExpired, staleness } from '../src/core/staleness';
 import type { Account } from '../src/core/types';
 
@@ -47,10 +47,10 @@ describe('game helpers', () => {
   });
 });
 
-describe('drawShareCard customization', () => {
+describe('share card', () => {
   function makeMockCanvas() {
     const drawnTexts: string[] = [];
-    const drawnImages: Array<{ w: number; h: number }> = [];
+    const drawnImages: Array<{ x: number; y: number; w: number; h: number }> = [];
     const grad = { addColorStop: () => {} };
     const ctx = {
       fillStyle: '',
@@ -73,97 +73,74 @@ describe('drawShareCard customization', () => {
       clip: () => {},
       save: () => {},
       restore: () => {},
+      setLineDash: () => {},
       measureText: (s: string) => ({ width: s.length * 18 }),
       fillText: (s: string) => drawnTexts.push(s),
-      drawImage: (_img: unknown, _x: number, _y: number, w: number, h: number) => drawnImages.push({ w, h }),
+      drawImage: (_img: unknown, x: number, y: number, w: number, h: number) => drawnImages.push({ x, y, w, h }),
     };
-    const canvas = {
-      width: 0,
-      height: 0,
-      getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
+    const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
     return { canvas, drawnTexts, drawnImages };
   }
 
-  const baseTheme: ShareCardData['theme'] = {
-    from: '#101626',
-    to: '#26304a',
-    accent: '#e8c26a',
-    text: '#ffffff',
-    muted: 'rgba(255,255,255,0.72)',
-    card: 'rgba(255,255,255,0.10)',
+  const theme = presetTheme(THEME_PRESETS[0]!);
+  const icon = { width: 256, height: 256 } as unknown as CanvasImageSource;
+  const base: ShareCardData = {
+    brand: 'Pity Counts',
+    gameName: '原神',
+    showHeader: true,
+    uidLabel: 'UID 81****678',
+    tier: { letter: 'S', name: '歐洲人', detail: '擊敗 88% 玩家' },
+    mvpHeading: '高光時刻',
+    mvps: [{ badge: '雙黃', title: '七七 + 桑多涅', pool: '角色活動祈願', date: '2026-07-16', icons: [icon, icon] }],
+    stats: [{ label: '總抽數', value: '828' }],
+    pools: [{ name: '角色活動祈願', pity: 14, hardPity: 90, status: '50/50' }],
+    recentHeading: '近期五星',
+    recent: [{ name: '桑多涅', pity: 8, featured: true, icon }],
+    watermark: 'www.pitycounts.app.dreamsworld.top · 抽卡紀錄分析',
+    theme,
   };
 
-  it('draws shrunk logo, background character badge, and dual Tier + MVP highlight', () => {
-    const { canvas, drawnTexts, drawnImages } = makeMockCanvas();
-    const fakeImg = { width: 256, height: 256 } as unknown as CanvasImageSource;
-    drawShareCard(canvas, {
-      title: 'Pity Counts',
-      gameName: '原神',
-      uidLabel: 'UID 831234942',
-      tier: 'S',
-      tierCaption: '歐洲人 · 擊敗 88% 玩家',
-      showTier: true,
-      mvp: {
-        heading: 'MVP 高光時刻',
-        badge: '雙黃',
-        title: '七七 + 桑多涅',
-        subtitle: '角色活動祈願 · 2026-07-16',
-        icons: [fakeImg, fakeImg],
-      },
-      stats: [{ label: '總抽數', value: '828' }],
-      pools: [{ name: '角色活動祈願', pity: 14, hardPity: 90, status: '50/50' }],
-      recentHeading: '近期五星',
-      recent: [{ name: '桑多涅', pity: 8, featured: true, icon: fakeImg }],
-      footer: 'pity.example · 本地統計',
-      showFooter: true,
-      logo: fakeImg,
-      showLogo: true,
-      bgImage: fakeImg,
-      bgMode: 'character',
-      bgCharName: '桑多涅',
-      theme: baseTheme,
-    });
-
-    expect(canvas.width).toBe(1080);
-    expect(canvas.height).toBe(1920);
-    // Logo drawn at 72x72 inside 84x84 badge (shrunk from 196)
-    expect(drawnImages.some((d) => d.w === 72 && d.h === 72)).toBe(true);
-    expect(drawnTexts).toContain('UID 831234942');
-    expect(drawnTexts).toContain('★ 桑多涅');
-    expect(drawnTexts).toContain('雙黃');
-    expect(drawnTexts).toContain('七七 + 桑多涅');
+  it('places character art from the bottom-right corner over ¾ of the card', () => {
+    const r = artRect(1280, 1216);
+    expect(r.y + r.h).toBeCloseTo(H); // anchored to the bottom
+    expect(r.h).toBeGreaterThanOrEqual(H * 0.75 - 0.01); // reaches ¾ up
+    expect(r.x + r.w / 2).toBeCloseTo(W * 0.625); // centred in the right ¾
+    const tall = artRect(1644, 1932);
+    expect(tall.y).toBeCloseTo(H / 4);
   });
 
-  it('hides UID, Tier, Logo, and Footer when toggled off and supports MVP-only mode', () => {
-    const { canvas, drawnTexts } = makeMockCanvas();
-    drawShareCard(canvas, {
-      title: 'Pity Counts',
-      gameName: '原神',
-      uidLabel: '',
-      tier: 'B',
-      tierCaption: '普通人',
-      showTier: false,
-      mvp: {
-        heading: 'MVP 高光時刻',
-        badge: '2 抽出金',
-        title: '愛可菲',
-        subtitle: '角色活動祈願 · 2025-05-14',
-      },
-      stats: [],
-      pools: [],
-      recentHeading: '近期五星',
-      recent: [],
-      footer: 'pity.example · 本地統計',
-      showFooter: false,
-      showLogo: false,
-      theme: baseTheme,
-    });
+  it('shrinks highlight cards and their detail as more are chosen', () => {
+    const sizes = [1, 2, 3, 4, 6].map(mvpLayout);
+    for (let i = 1; i < sizes.length; i++) {
+      expect(sizes[i]!.titlePx).toBeLessThanOrEqual(sizes[i - 1]!.titlePx);
+      expect(sizes[i]!.iconR).toBeLessThanOrEqual(sizes[i - 1]!.iconR);
+    }
+    expect(mvpLayout(1)).toMatchObject({ showPool: true, showPity: true });
+    expect(mvpLayout(6)).toMatchObject({ showPool: false, showDate: false, showPity: false });
+  });
 
-    expect(drawnTexts).not.toContain('普通人');
-    expect(drawnTexts).not.toContain('pity.example · 本地統計');
-    expect(drawnTexts).toContain('2 抽出金');
-    expect(drawnTexts).toContain('愛可菲');
+  it('picks readable text for any custom background colour', () => {
+    const dark = themeFromColor('#102030', '#e8c26a');
+    expect(dark.text).toBe('#ffffff');
+    expect(dark.accent).toBe('#e8c26a');
+    const light = themeFromColor('#f5efe0', '#e8c26a');
+    expect(light.text).toBe('#231f1c');
+    expect(light.accent).not.toBe('#e8c26a'); // too faint on a light background
+    expect(contrast(parseHex(light.text)!, parseHex('#f5efe0')!)).toBeGreaterThan(7);
+  });
+
+  it('draws the chosen elements, a small logo and art, and always the watermark', () => {
+    const { canvas, drawnTexts, drawnImages } = makeMockCanvas();
+    drawShareCard(canvas, { ...base, logo: icon, art: { image: { width: 1280, height: 1216 } as unknown as CanvasImageSource, mode: 'character', strength: 0.75 } });
+    expect([canvas.width, canvas.height]).toEqual([1080, 1920]);
+    expect(drawnImages.some((d) => d.w === 52 && d.h === 52)).toBe(true); // 64 px logo badge
+    expect(drawnImages.some((d) => Math.round(d.y + d.h) === H)).toBe(true); // art on the bottom edge
+    for (const s of ['UID 81****678', '歐洲人', '雙黃', '七七 + 桑多涅', base.watermark]) expect(drawnTexts).toContain(s);
+  });
+
+  it('hides what the player turned off, but never the watermark', () => {
+    const { canvas, drawnTexts } = makeMockCanvas();
+    drawShareCard(canvas, { ...base, showHeader: false, uidLabel: '', tier: undefined, mvps: [], stats: [], pools: [], recent: [] });
+    expect(drawnTexts).toEqual([base.watermark]);
   });
 });
-
