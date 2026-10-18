@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { PROVIDERS } from '../core/providers';
 import { LOCALES, setLocale, t, useLocale } from '../i18n';
 import { setGame, useStore } from '../state/store';
-import { href, type Route } from './router';
+import { href, navigate, type Route } from './router';
 
 const NAV: Route[] = ['dashboard', 'import', 'guide', 'settings'];
 
@@ -46,7 +46,15 @@ export function Header({ route }: { route: Route }) {
         </div>
         <div class="game-tabs" role="tablist" aria-label={t('nav.games')}>
           {PROVIDERS.map((p) => {
-            const selected = game === p.id;
+            // Dreamsworld 農場 is its own page (/farm); the HoYoverse titles share the dashboard.
+            const isFarm = p.id === 'dcplay';
+            const selected = isFarm ? route === 'farm' : route !== 'farm' && game === p.id;
+            const choose = () => {
+              if (!p.enabled) return;
+              if (isFarm) return navigate('farm');
+              setGame(p.id as Exclude<typeof p.id, 'dcplay'>);
+              if (route === 'farm') navigate('dashboard');
+            };
             return (
               <button
                 key={p.id}
@@ -57,7 +65,7 @@ export function Header({ route }: { route: Route }) {
                 aria-selected={selected}
                 disabled={!p.enabled}
                 title={p.enabled ? undefined : t('game.comingSoon')}
-                onClick={() => p.enabled && p.id !== 'dcplay' && setGame(p.id)}
+                onClick={choose}
               >
                 <span class="check-icon" aria-hidden="true">
                   ✓

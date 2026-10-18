@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
  * Path-based routes (/privacy, /import, …). The Worker serves index.html for any path, so these
  * are real, shareable URLs. Old hash links (/#/about, /#/guide) are upgraded on load.
  */
-export type Route = 'dashboard' | 'import' | 'guide' | 'settings' | 'about' | 'privacy' | 'terms' | 'history';
+export type Route = 'dashboard' | 'import' | 'guide' | 'settings' | 'about' | 'privacy' | 'terms' | 'history' | 'farm';
 
 const PATHS: Record<Route, string> = {
   dashboard: '/',
@@ -15,6 +15,7 @@ const PATHS: Record<Route, string> = {
   privacy: '/privacy',
   terms: '/terms',
   history: '/history',
+  farm: '/farm',
 };
 
 /** Alternative spellings that still resolve. */

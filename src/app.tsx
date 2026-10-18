@@ -8,6 +8,7 @@ import { AboutPage } from './pages/About';
 import { PrivacyPage } from './pages/Privacy';
 import { TermsPage } from './pages/Terms';
 import { Dashboard } from './pages/Dashboard';
+import { FarmPage } from './pages/Farm';
 import { GuidePage } from './pages/Guide';
 import { HistoryPage } from './pages/History';
 import { ImportPage } from './pages/Import';
@@ -20,8 +21,9 @@ export function App() {
   const game = useStore((s) => s.game);
 
   useEffect(() => {
-    document.documentElement.dataset.game = game;
-  }, [game]);
+    // Dreamsworld 農場 has its own page and theme; everything else follows the selected game.
+    document.documentElement.dataset.game = route === 'farm' ? 'dcplay' : game;
+  }, [game, route]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -43,6 +45,7 @@ export function App() {
         {route === 'privacy' && <PrivacyPage />}
         {route === 'terms' && <TermsPage />}
         {route === 'history' && <HistoryPage key={location.pathname} />}
+        {route === 'farm' && <FarmPage />}
       </main>
       <Footer />
       <Toasts />

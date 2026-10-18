@@ -1,3 +1,4 @@
+import { cookie, readCookie, safeReturn as safeReturnTo, seal, unseal } from './seal';
 import { GOOGLE_CLIENT_ID } from './site';
 
 /**
@@ -15,61 +16,21 @@ const COOKIE_PATH = '/api/google';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 
-const enc = new TextEncoder();
-const dec = new TextDecoder();
+// Existing cookies were sealed with this purpose string; keep it so they stay valid.
+const PURPOSE = 'google-refresh-token-cookie';
 
-function b64url(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export { readCookie };
+
+export function sealToken(secret: string, refreshToken: string): Promise<string> {
+  return seal(secret, PURPOSE, refreshToken);
 }
 
-function fromB64url(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-async function cookieKey(secret: string): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', enc.encode(secret), 'HKDF', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('pity-counts'), info: enc.encode('google-refresh-token-cookie') },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
-
-export async function sealToken(secret: string, refreshToken: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cookieKey(secret), enc.encode(refreshToken));
-  return `${b64url(iv)}.${b64url(new Uint8Array(data))}`;
-}
-
-export async function openToken(secret: string, sealed: string): Promise<string | undefined> {
-  const [iv, data] = sealed.split('.');
-  if (!iv || !data) return undefined;
-  try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64url(iv) }, await cookieKey(secret), fromB64url(data));
-    return dec.decode(plain);
-  } catch {
-    return undefined;
-  }
-}
-
-export function readCookie(request: Request, name: string): string | undefined {
-  const header = request.headers.get('cookie') ?? '';
-  for (const part of header.split(/;\s*/)) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i) === name) return decodeURIComponent(part.slice(i + 1));
-  }
-  return undefined;
+export function openToken(secret: string, sealed: string): Promise<string | undefined> {
+  return unseal(secret, PURPOSE, sealed);
 }
 
 export function setCookie(name: string, value: string, maxAge: number): string {
-  return `${name}=${encodeURIComponent(value)}; Path=${COOKIE_PATH}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+  return cookie(name, value, COOKIE_PATH, maxAge);
 }
 
 export function clearCookie(name: string): string {
@@ -80,10 +41,8 @@ export function redirectUri(request: Request): string {
   return `${new URL(request.url).origin}/api/google/callback`;
 }
 
-/** Only same-site relative paths, so the login flow can't be turned into an open redirect. */
 export function safeReturn(path: string | null | undefined): string {
-  if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return '/settings';
-  return path;
+  return safeReturnTo(path, '/settings');
 }
 
 export interface TokenResponse {

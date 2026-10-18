@@ -3,12 +3,13 @@ import { t, useLocale } from '../i18n';
 
 const GOOGLE_POLICY = 'https://developers.google.com/terms/api-services-user-data-policy';
 const GOOGLE_PERMISSIONS = 'https://myaccount.google.com/permissions';
-export const PRIVACY_UPDATED = '2026-10-14';
+export const PRIVACY_UPDATED = '2026-10-18';
 
 const SECTIONS: { key: string; items: number }[] = [
   { key: 'collect', items: 3 },
   { key: 'authkey', items: 3 },
   { key: 'google', items: 5 },
+  { key: 'farm', items: 6 },
   { key: 'stats', items: 3 },
   { key: 'storage', items: 3 },
   { key: 'delete', items: 3 },

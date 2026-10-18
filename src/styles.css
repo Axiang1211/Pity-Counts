@@ -80,6 +80,11 @@
   --share-to: #34361a;
   --share-accent: #d4f03c;
 }
+:root[data-game="dcplay"] {
+  --accent: #1f7a80;
+  --accent-soft: #dcf0f1;
+  --accent-ink: #ffffff;
+}
 
 /* Theme 2: Dark Bento + Morandi Pop & Theme 3: Frosted Iridescent Glass */
 @media (prefers-color-scheme: dark) {
@@ -129,6 +134,11 @@
     --accent: #34c759;
     --accent-soft: rgba(52, 199, 89, 0.2);
     --accent-ink: #081c0e;
+  }
+  :root:not([data-theme="light"])[data-game="dcplay"] {
+    --accent: #5cc8cf;
+    --accent-soft: rgba(92, 200, 207, 0.18);
+    --accent-ink: #062224;
   }
 }
 
@@ -2238,4 +2248,76 @@ details summary {
   font-weight: 600;
   color: var(--text);
   width: 40%;
+}
+
+/* ---------- Dreamsworld 農場 ---------- */
+.farm-summary {
+  margin-bottom: 16px;
+}
+.farm-login {
+  max-width: 640px;
+  margin: 0 auto;
+}
+.farm-login-notes {
+  margin: 16px 0 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+.farm-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.farm-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  flex: none;
+}
+.farm-pity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.farm-pity-grid p {
+  margin: 4px 0 0;
+}
+.farm-meter {
+  margin: 8px 0 18px;
+}
+.farm-meter .bar {
+  margin: 8px 0 6px;
+}
+.farm-meter-note {
+  margin: 0;
+}
+.farm-table .row-batch td {
+  font-weight: 600;
+}
+.farm-table .row-nested td:first-child {
+  padding-left: 20px;
+}
+.batch-toggle {
+  font-weight: 700;
+  margin-right: 8px;
+}
+.batch-highlights {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  vertical-align: middle;
+}
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .farm-pity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

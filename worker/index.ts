@@ -2,6 +2,12 @@ import type { Env } from '../functions/_lib/env';
 import { error } from '../functions/_lib/env';
 import { onRequest as redirectMiddleware } from '../functions/_middleware';
 import { onRequest as gachaLogOther, onRequestPost as gachaLogPost } from '../functions/api/gacha-log';
+import { onRequestGet as farmCallback } from '../functions/api/farm/callback';
+import { onRequestPost as farmDelete } from '../functions/api/farm/delete';
+import { onRequestGet as farmGacha } from '../functions/api/farm/gacha';
+import { onRequestGet as farmLogin } from '../functions/api/farm/login';
+import { onRequestPost as farmLogout } from '../functions/api/farm/logout';
+import { onRequestGet as farmMe } from '../functions/api/farm/me';
 import { onRequestGet as googleCallback } from '../functions/api/google/callback';
 import { onRequestPost as googleDisconnect } from '../functions/api/google/disconnect';
 import { onRequestGet as googleLogin } from '../functions/api/google/login';
@@ -42,15 +48,21 @@ function route(request: Request): { handler: Handler; params?: Record<string, st
     if (request.method === 'POST') return { handler: statsPost };
     return error(405, 'method-not-allowed');
   }
-  const google: Record<string, [string, Handler]> = {
+  const methods: Record<string, [string, Handler]> = {
     '/api/google/login': ['GET', googleLogin],
     '/api/google/callback': ['GET', googleCallback],
     '/api/google/status': ['GET', googleStatus],
     '/api/google/token': ['POST', googleToken],
     '/api/google/disconnect': ['POST', googleDisconnect],
+    '/api/farm/login': ['GET', farmLogin],
+    '/api/farm/callback': ['GET', farmCallback],
+    '/api/farm/me': ['GET', farmMe],
+    '/api/farm/gacha': ['GET', farmGacha],
+    '/api/farm/logout': ['POST', farmLogout],
+    '/api/farm/delete': ['POST', farmDelete],
   };
-  if (pathname in google) {
-    const [method, handler] = google[pathname]!;
+  if (pathname in methods) {
+    const [method, handler] = methods[pathname]!;
     return request.method === method ? { handler } : error(405, 'method-not-allowed');
   }
   if (pathname.startsWith('/api/metadata/')) {
