@@ -186,13 +186,13 @@ export function ImportPage() {
             <Step plain n={next()} title={t('imp.cap.easyTitle')}>
               <MobileCaptureHelper platform={platform} />
             </Step>
-            <Step plain n={next()} title={t('guide.mobile.1')} />
+            <Step plain n={next()} title={platform === 'ios' ? t('imp.cap.tool.ios') : t('imp.cap.tool.android')} />
             <Step plain n={next()} title={t('imp.cap.open', { where: gameTerm })} />
             <Step plain n={next()} title={t('guide.mobile.3')} />
             <Step plain n={next()} title={t('guide.mobile.4')} />
             <Step plain n={next()} title={t('imp.paste')}>
               <UrlForm />
-              <p class="notice small">{t('guide.mobile.warn')}</p>
+              <p class="notice small">{platform === 'ios' ? t('imp.cap.warn.ios') : t('imp.cap.warn.android')}</p>
             </Step>
             <Step n={next()} title={t('imp.step.autoBackup')}>
               <AutoBackupStep />
@@ -302,8 +302,9 @@ function ScriptCommand() {
   );
 }
 
-/** Easier packet capture helpers for Android & iOS. */
+/** Easier packet capture helpers — each platform only sees its own tools and steps. */
 function MobileCaptureHelper({ platform }: { platform: Platform }) {
+  const ios = platform === 'ios';
   const origin = typeof location === 'undefined' ? 'https://www.pitycounts.app.dreamsworld.top' : location.origin;
   const shCmd = `curl -sL '${origin}${SH_SCRIPT_PATH}' | sh`;
   const moduleUrl = `${origin}${SGMODULE_PATH}`;
@@ -344,7 +345,7 @@ function MobileCaptureHelper({ platform }: { platform: Platform }) {
     <div class="capture-helper-grid">
       <div class="card capture-helper-card">
         <div class="capture-helper-title">{t('imp.cap.whitelistTitle')}</div>
-        <p class="muted small">{t('imp.cap.whitelistBody')}</p>
+        <p class="muted small">{ios ? t('imp.cap.whitelistBody.ios') : t('imp.cap.whitelistBody.android')}</p>
         <div class="chips">
           {domains.map((d) => (
             <button key={d} type="button" class="chip-btn button-small" onClick={() => copyText(d)}>
@@ -384,8 +385,8 @@ function MobileCaptureHelper({ platform }: { platform: Platform }) {
       )}
 
       <div class="card capture-helper-card">
-        <div class="capture-helper-title">{t('imp.cap.harTitle')}</div>
-        <p class="muted small">{t('imp.cap.harBody')}</p>
+        <div class="capture-helper-title">{ios ? t('imp.cap.harTitle.ios') : t('imp.cap.harTitle.android')}</div>
+        <p class="muted small">{ios ? t('imp.cap.harBody.ios') : t('imp.cap.harBody.android')}</p>
         <label class="button button-small">
           <input
             type="file"
@@ -397,7 +398,7 @@ function MobileCaptureHelper({ platform }: { platform: Platform }) {
               void handleCaptureFile(input.files).finally(() => (input.value = ''));
             }}
           />
-          <span>{fetcher.busy ? t('import.fetching', { n: fetcher.progress }) : t('imp.cap.harDrop')}</span>
+          <span>{fetcher.busy ? t('import.fetching', { n: fetcher.progress }) : ios ? t('imp.cap.harDrop.ios') : t('imp.cap.harDrop.android')}</span>
         </label>
       </div>
     </div>
