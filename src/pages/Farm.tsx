@@ -154,7 +154,7 @@ function StatsCard({ records }: { records: FarmRecord[] }) {
 function RecordRow({ r, nested }: { r: FarmRecord; nested?: boolean }) {
   const pity = r.stars >= 5 ? r.pullNo5 : r.stars === 4 ? r.pullNo4 : null;
   return (
-    <tr class={`row-r${Math.min(5, Math.max(3, r.stars))} ${nested ? 'row-nested' : ''}`}>
+    <tr class={`row-r${Math.min(5, Math.max(1, r.stars))} ${nested ? 'row-nested' : ''}`}>
       <td class="cell-time">{r.time}</td>
       <td class="cell-name">{r.name}</td>
       <td>
@@ -170,7 +170,7 @@ function BatchRows({ unit, open, onToggle }: { unit: Extract<FarmUnit, { kind: '
   const highlights = unit.records.filter((r) => r.stars >= 4);
   return (
     <>
-      <tr class={`row-batch row-r${Math.min(5, Math.max(3, best))}`}>
+      <tr class={`row-batch row-r${Math.min(5, Math.max(1, best))}`}>
         <td class="cell-time">{unit.records.at(-1)!.time}</td>
         <td class="cell-name" colSpan={2}>
           <button type="button" class="link-button batch-toggle" aria-expanded={open} onClick={onToggle}>
@@ -226,7 +226,7 @@ function HistoryCard({ records }: { records: FarmRecord[] }) {
           <div class="segmented" role="group" aria-label={t('history.filter')}>
             {starsPresent.map((n) => (
               <button key={n} type="button" aria-pressed={!hidden.has(n)} onClick={() => toggleStar(n)}>
-                <span class={`swatch r${Math.min(5, Math.max(3, n))}`} aria-hidden="true" /> {n}★
+                <span class={`swatch r${Math.min(5, Math.max(1, n))}`} aria-hidden="true" /> {n}★
               </button>
             ))}
           </div>
