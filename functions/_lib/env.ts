@@ -10,6 +10,17 @@ export interface Env {
    * the browser-only popup flow.
    */
   GOOGLE_CLIENT_SECRET?: string;
+  /**
+   * Dreamsworld 農場 integration. DISCORD_CLIENT_ID (plain variable) and DISCORD_CLIENT_SECRET
+   * (secret) are the Discord application used for "Log in with Discord"; DREAMSWORLD_API_KEY
+   * (secret, dwf_…) is the read-only gacha-history key. The feature hides itself until all
+   * three are set.
+   */
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
+  DREAMSWORLD_API_KEY?: string;
+  /** Workers rate-limit binding shared by every player (the farm allows 120 calls/min per key). */
+  FARM_API_LIMITER?: RateLimit;
   /** Optional comma-separated extra origins allowed to call /api/*. */
   ALLOWED_ORIGINS?: string;
 }

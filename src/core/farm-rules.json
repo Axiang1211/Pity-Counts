@@ -1,0 +1,8 @@
+{
+  "$comment": "Dreamsworld 農場 /gacha rules (from the farm team). Change values here when the game is retuned; nothing else needs editing.",
+  "costPerPull": 100,
+  "maxMulti": 10,
+  "historyDays": 90,
+  "five": { "base": 0.006, "softPityStart": 74, "softPityStep": 0.06, "hardPity": 90 },
+  "four": { "base": 0.051, "hardPity": 10 }
+}

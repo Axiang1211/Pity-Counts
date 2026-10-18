@@ -81,7 +81,33 @@ GitHub 存放庫 → **Settings → Actions → General → Workflow permissions
 
 未設定 `GOOGLE_CLIENT_SECRET` 時，網站會自動改用瀏覽器彈出視窗登入（每次造訪需點一次「立即比對」）。
 
-### C. 其他建置變數（設定 → 建置 → 變數和密碼，改完需重新部署）
+### C. Dreamsworld 農場抽卡紀錄（Discord 登入）
+
+程式已完成：`/farm` 頁面、`/api/farm/*`（Discord 登入、向 `dcplay.dreamsworld.top/api/v1/gacha_history` 查詢、快取與限流），規則數值在 `src/core/farm-rules.json`。啟用只需要兩步：
+
+1. **Discord Developer Portal → Applications**（可沿用農場 Bot 的應用程式，或新建一個 `Pity Counts`）→ **OAuth2**：
+   - **Redirects** 新增 `https://www.pitycounts.app.dreamsworld.top/api/farm/callback` → 儲存。
+   - 記下 **Client ID**，按 **Reset Secret** 取得 **Client Secret**。
+2. Cloudflare → Worker `pity-counts` → **設定 → 變數和密碼** → 新增三個（新增後按部署）：
+
+   | 名稱 | 類型 | 值 |
+   |---|---|---|
+   | `DISCORD_CLIENT_ID` | 文字（Text） | Discord Client ID |
+   | `DISCORD_CLIENT_SECRET` | 密鑰（Secret） | Discord Client Secret |
+   | `DREAMSWORLD_API_KEY` | 密鑰（Secret） | 農場核發給 PityCounts 的 `dwf_…` 唯讀金鑰 |
+
+   （金鑰只存在 Cloudflare，不要放進程式碼或傳給任何人。）
+
+三個都設定好之前，`/farm` 只會顯示「即將開放」。
+
+運作方式：
+- 只用 Discord OAuth2 `identify` 取得玩家自己的 Discord ID，封裝在加密的 HttpOnly Cookie（`pc_farm`，180 天）；網站上沒有任何輸入他人 ID 的地方。Discord 權杖讀取一次後立即撤銷。
+- 同一位玩家：自動同步 5 分鐘內、「重新整理」30 秒內不重複向農場 API 查詢（Cloudflare 邊緣快取，最長 24 小時）；增量同步從第 1 頁抓到已知的最大 `id` 為止。
+- 全站共用限流 `FARM_API_LIMITER`（每分鐘 100 次，低於農場的 120 次上限，`wrangler.jsonc` 已設定，不需後台操作）；收到 429 會等 5–10 秒重試一次。
+- 401 → 寫入 Workers Logs（`[farm] Dreamsworld API rejected the key`）並暫停 10 分鐘；404 → 「還沒有遊戲資料」；503 → 「遊戲維護中」。農場掛掉時仍顯示瀏覽器已保存的紀錄。
+- 「刪除我的資料」會清除瀏覽器紀錄、伺服器快取與登入 Cookie。
+
+### D. 其他建置變數（設定 → 建置 → 變數和密碼，改完需重新部署）
 
 | 變數 | 用途 |
 |---|---|
