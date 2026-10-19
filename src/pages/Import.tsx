@@ -9,7 +9,7 @@ import { SERVERS, serverById, serverFromUid } from '../core/servers';
 import { GAME_IDS, type GameId } from '../core/types';
 import { parseInterchange, UigfError } from '../core/uigf';
 import { t, useLocale } from '../i18n';
-import { applyBackup, applyImport, autoBackupAfterImport, currentAccount, ensureMeta, getState, setGame, toast, useStore } from '../state/store';
+import { applyFullBackup, applyImport, autoBackupAfterImport, currentAccount, ensureMeta, getState, setGame, toast, useStore } from '../state/store';
 import { useRefetch } from './useRefetch';
 
 type Platform = 'pc' | 'android' | 'ios';
@@ -671,7 +671,7 @@ function CloudRestore() {
     try {
       const payload = await downloadBackup(() => prompt(t('drive.legacyPrompt')));
       if (!payload) return toast('info', t('drive.none'));
-      const added = await applyBackup(payload.accounts);
+      const added = await applyFullBackup(payload);
       toast('success', t('drive.restored', { n: added, date: new Date(payload.createdAt).toLocaleString() }));
       navigate('dashboard');
     } catch (err) {

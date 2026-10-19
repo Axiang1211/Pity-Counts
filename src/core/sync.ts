@@ -1,3 +1,4 @@
+import type { FarmPlayer } from './farmStorage';
 import type { Account } from './types';
 
 /**
@@ -33,12 +34,15 @@ export const SHRINK_RATIO = 0.5;
 /** Timestamps within this window are treated as the same moment. */
 const SAME_TIME_MS = 60_000;
 
-export function localSnapshot(accounts: Account[], serialised: string): Snapshot {
+export function localSnapshot(accounts: Account[], serialised: string, farm: FarmPlayer[] = []): Snapshot {
   return {
-    updatedAt: accounts.reduce((max, a) => Math.max(max, a.updatedAt), 0),
+    updatedAt: Math.max(
+      accounts.reduce((max, a) => Math.max(max, a.updatedAt), 0),
+      farm.reduce((max, p) => Math.max(max, p.updatedAt ?? 0), 0),
+    ),
     bytes: new TextEncoder().encode(serialised).length,
-    records: accounts.reduce((sum, a) => sum + a.records.length, 0),
-    accounts: accounts.length,
+    records: accounts.reduce((sum, a) => sum + a.records.length, 0) + farm.reduce((sum, p) => sum + p.records.length, 0),
+    accounts: accounts.length + farm.length,
   };
 }
 

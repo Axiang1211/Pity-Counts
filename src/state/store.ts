@@ -7,6 +7,7 @@ import { guessTimezone } from '../core/games';
 import { loadMetadata, type MetadataIndex } from '../core/metadata';
 import { compareId } from '../core/pity';
 import { fetchGlobalStats, type GlobalStats } from '../core/stats';
+import { deleteFarmPlayer, listFarmPlayers, mergeFarmPlayer, saveFarmPlayer, type FarmPlayer } from '../core/farmStorage';
 import * as storage from '../core/storage';
 import { accountKey, GAME_IDS, type Account, type GameId } from '../core/types';
 import { mergeRecords, type ImportedAccount } from '../core/uigf';
@@ -27,6 +28,8 @@ export interface AppState {
   metas: Partial<Record<GameId, MetadataIndex>>;
   globalStats: Partial<Record<GameId, GlobalStats | null>>;
   statsOptIn: boolean;
+  /** Dreamsworld 農場 players saved on this device (backed up to Drive with the accounts). */
+  farm: FarmPlayer[];
   /** Whether the backend has anonymous statistics enabled (D1 bound). Unknown until first check. */
   statsAvailable?: boolean;
   toasts: Toast[];
@@ -67,6 +70,7 @@ let state: AppState = {
   metas: {},
   globalStats: {},
   statsOptIn: prefs.statsOptIn ?? false,
+  farm: [],
   toasts: [],
 };
 
@@ -120,7 +124,13 @@ export async function init(): Promise<void> {
       void storage.putAccount(acc);
     }
   }
-  set({ accounts, ready: true });
+  let farm: FarmPlayer[] = [];
+  try {
+    farm = await listFarmPlayers();
+  } catch {
+    // farm storage unavailable: the farm page will say so when used
+  }
+  set({ accounts, farm, ready: true });
   void ensureMeta(state.game);
 }
 
@@ -265,6 +275,49 @@ export async function renameAccount(key: string, nickname: string): Promise<void
   if (acc) await save({ ...acc, nickname: nickname.trim() || undefined });
 }
 
+// --- Dreamsworld 農場 ---------------------------------------------------------------------------
+
+export async function saveFarm(player: FarmPlayer): Promise<void> {
+  await saveFarmPlayer(player);
+  set({ farm: [...state.farm.filter((p) => p.id !== player.id), player] });
+}
+
+export async function removeFarm(id: string): Promise<void> {
+  await deleteFarmPlayer(id);
+  set({ farm: state.farm.filter((p) => p.id !== id) });
+}
+
+/** Restore farm players from a backup; `skipId` is a player who just deleted their data. */
+export async function applyFarmBackup(players: FarmPlayer[] | undefined, skipId?: string): Promise<number> {
+  let added = 0;
+  for (const incoming of players ?? []) {
+    if (!incoming?.id || !Array.isArray(incoming.records) || incoming.id === skipId) continue;
+    const merged = mergeFarmPlayer(state.farm.find((p) => p.id === incoming.id), incoming);
+    if (merged.added || !state.farm.some((p) => p.id === incoming.id)) await saveFarm(merged.player);
+    added += merged.added;
+  }
+  return added;
+}
+
+/** Everything a backup restores: HoYoverse accounts and farm players. */
+export async function applyFullBackup(payload: { accounts: Account[]; farm?: FarmPlayer[] }): Promise<number> {
+  return (await applyBackup(payload.accounts)) + (await applyFarmBackup(payload.farm));
+}
+
+/**
+ * Back up to Google Drive: merge the cloud copy first, so backing up from an empty or outdated
+ * browser can never shrink it, then upload accounts and farm players together.
+ * `dropFarmId` removes one farm player from the cloud too ("delete my data").
+ */
+export async function backupToDrive(opts: { dropFarmId?: string } = {}): Promise<Awaited<ReturnType<typeof uploadBackup>>> {
+  const cloud = await downloadBackup(() => (typeof prompt === 'function' ? prompt(t('drive.legacyPrompt')) : null));
+  if (cloud) {
+    await applyBackup(cloud.accounts);
+    await applyFarmBackup(cloud.farm, opts.dropFarmId);
+  }
+  return uploadBackup(state.accounts, state.farm.filter((p) => p.id !== opts.dropFarmId));
+}
+
 /**
  * Automatically back up to Google Drive after an import or URL fetch when Google Drive is bound.
  * If not bound (or not configured), skips silently without prompting or redirecting.
@@ -274,9 +327,7 @@ export async function autoBackupAfterImport(): Promise<boolean> {
   try {
     const connected = await isConnected();
     if (!connected) return false;
-    const cloud = await downloadBackup(() => (typeof prompt === 'function' ? prompt(t('drive.legacyPrompt')) : null));
-    if (cloud) await applyBackup(cloud.accounts);
-    const info = await uploadBackup(state.accounts);
+    const info = await backupToDrive();
     toast('success', t('drive.autoUploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
     return true;
   } catch (err) {
@@ -285,5 +336,28 @@ export async function autoBackupAfterImport(): Promise<boolean> {
     if (e?.name === 'AbortError' || /popup_closed|popup_failed_to_open|access_denied/.test(e?.message ?? '')) return false;
     toast('error', t('drive.error', { msg: e.message }), 8000);
     return false;
+  }
+}
+
+/** Farm page on a new device: bring this player's records back from Drive, quietly. */
+export async function restoreFarmFromDrive(id: string): Promise<number> {
+  if (!config.googleClientId) return 0;
+  try {
+    if (!(await isConnected())) return 0;
+    const cloud = await downloadBackup(() => null);
+    return await applyFarmBackup(cloud?.farm?.filter((p) => p.id === id));
+  } catch {
+    return 0;
+  }
+}
+
+/** "Delete my data" also takes this player out of the Drive backup, if one is connected. */
+export async function removeFarmEverywhere(id: string): Promise<void> {
+  await removeFarm(id);
+  if (!config.googleClientId) return;
+  try {
+    if (await isConnected()) await backupToDrive({ dropFarmId: id });
+  } catch {
+    // Not connected or offline: the local copy is gone; the cloud copy is the player's own file.
   }
 }
