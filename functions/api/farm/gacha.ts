@@ -13,6 +13,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const params = new URL(request.url).searchParams;
   const sinceRaw = params.get('since');
   const since = sinceRaw && /^\d{1,20}$/.test(sinceRaw) ? Number(sinceRaw) : null;
-  const result = await syncPlayer(request, env, session.id, { since, refresh: params.get('refresh') === '1' });
+  const result = await syncPlayer(request, env, session, { since, refresh: params.get('refresh') === '1' });
   return json(result);
 };

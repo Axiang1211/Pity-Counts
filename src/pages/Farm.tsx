@@ -10,7 +10,7 @@ import {
   type FarmStatus,
   type FarmUnit,
 } from '../core/farm';
-import { discordAvatar, FarmLoginRequired, farmDeleteServerData, farmLogout, farmMe, farmSync, type FarmMe } from '../core/farmApi';
+import { FarmLoginRequired, farmDeleteServerData, farmLogout, farmMe, farmSync, type FarmMe } from '../core/farmApi';
 import { deleteFarmPlayer, loadFarmPlayer, saveFarmPlayer, type FarmPlayer } from '../core/farmStorage';
 import { formatDate, formatNumber, formatPercent, t, useLocale } from '../i18n';
 import { toast } from '../state/store';
@@ -285,17 +285,26 @@ function HistoryCard({ records }: { records: FarmRecord[] }) {
 
 // ---------------------------------------------------------------------------------------------
 
-function LoginCard() {
+function LoginCard({ providers }: { providers: NonNullable<FarmMe['providers']> }) {
   return (
     <section class="card farm-login">
       <h1>{t('farm.title')}</h1>
       <p>{t('farm.login.body')}</p>
-      <a class="button button-primary" href="/api/farm/login?return=%2Ffarm">
-        {t('farm.login.button')}
-      </a>
+      <div class="button-row farm-login-buttons">
+        {providers.discord && (
+          <a class="button button-primary" href="/api/farm/login?return=%2Ffarm">
+            {t('farm.login.button')}
+          </a>
+        )}
+        {providers.google && (
+          <a class="button" href="/api/farm/google/login?return=%2Ffarm">
+            {t('farm.login.google')}
+          </a>
+        )}
+      </div>
       <ul class="muted small farm-login-notes">
         <li>{t('farm.login.scope')}</li>
-        <li>{t('farm.login.noDiscord')}</li>
+        {providers.google && <li>{t('farm.login.googleNote')}</li>}
         <li>
           {t('farm.login.privacy')} <a href="/privacy">{t('nav.privacy')}</a>
         </li>
@@ -324,11 +333,11 @@ export function FarmPage() {
   // Coming back from Discord.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const result = params.get('discord');
+    const result = params.get('login');
     if (!result) return;
     if (result === 'denied') toast('info', t('farm.login.denied'));
     else if (result === 'error') toast('error', t('farm.login.error'));
-    params.delete('discord');
+    params.delete('login');
     const rest = params.toString();
     history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : ''));
   }, []);
@@ -421,11 +430,11 @@ export function FarmPage() {
     );
   }
 
-  if (!me.user) return <LoginCard />;
+  if (!me.user) return <LoginCard providers={me.providers ?? { discord: true, google: false }} />;
 
   const records = player?.records ?? [];
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
-  const avatar = discordAvatar(me.user);
+  const avatar = me.user.avatarUrl;
   const notice = status ? STATUS_NOTICE[status] : undefined;
 
   return (
@@ -458,7 +467,7 @@ export function FarmPage() {
       {records.length === 0 && status === 'no-data' ? (
         <section class="card empty-state">
           <h2>{t('farm.noData.title')}</h2>
-          <p>{t('farm.noData.body')}</p>
+          <p>{me.user.provider === 'google' ? t('farm.noData.google') : t('farm.noData.body')}</p>
           <a class="button" href={FARM_URL} target="_blank" rel="noopener">
             {t('farm.openGame')}
           </a>

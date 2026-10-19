@@ -100,6 +100,9 @@ GitHub 存放庫 → **Settings → Actions → General → Workflow permissions
 
 三個都設定好之前，`/farm` 只會顯示「即將開放」。
 
+**Google 登入（用 Gmail 註冊農場網頁帳號的玩家）**：沿用 B 節的 Google OAuth 用戶端與 `GOOGLE_CLIENT_SECRET`，只要在 Google Cloud Console → 用戶端 → 已授權的重新導向 URI 再新增一筆
+`https://www.pitycounts.app.dreamsworld.top/api/farm/google/callback` 並儲存即可。只申請 `openid email profile`，只接受 Google 驗證過的電子郵件，並以 `email=` 向農場 API 查詢該玩家自己的紀錄。只設定 Google、不設定 Discord 也能啟用農場頁。
+
 運作方式：
 - 只用 Discord OAuth2 `identify` 取得玩家自己的 Discord ID，封裝在加密的 HttpOnly Cookie（`pc_farm`，180 天）；網站上沒有任何輸入他人 ID 的地方。Discord 權杖讀取一次後立即撤銷。
 - 同一位玩家：自動同步 5 分鐘內、「重新整理」30 秒內不重複向農場 API 查詢（Cloudflare 邊緣快取，最長 24 小時）；增量同步從第 1 頁抓到已知的最大 `id` 為止。

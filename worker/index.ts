@@ -5,6 +5,8 @@ import { onRequest as gachaLogOther, onRequestPost as gachaLogPost } from '../fu
 import { onRequestGet as farmCallback } from '../functions/api/farm/callback';
 import { onRequestPost as farmDelete } from '../functions/api/farm/delete';
 import { onRequestGet as farmGacha } from '../functions/api/farm/gacha';
+import { onRequestGet as farmGoogleCallback } from '../functions/api/farm/google/callback';
+import { onRequestGet as farmGoogleLogin } from '../functions/api/farm/google/login';
 import { onRequestGet as farmLogin } from '../functions/api/farm/login';
 import { onRequestPost as farmLogout } from '../functions/api/farm/logout';
 import { onRequestGet as farmMe } from '../functions/api/farm/me';
@@ -56,6 +58,8 @@ function route(request: Request): { handler: Handler; params?: Record<string, st
     '/api/google/disconnect': ['POST', googleDisconnect],
     '/api/farm/login': ['GET', farmLogin],
     '/api/farm/callback': ['GET', farmCallback],
+    '/api/farm/google/login': ['GET', farmGoogleLogin],
+    '/api/farm/google/callback': ['GET', farmGoogleCallback],
     '/api/farm/me': ['GET', farmMe],
     '/api/farm/gacha': ['GET', farmGacha],
     '/api/farm/logout': ['POST', farmLogout],

@@ -1,5 +1,5 @@
 import { type Env } from '../../_lib/env';
-import { farmCookie, farmEnabled, farmRedirectUri, sealSession, SESSION_COOKIE, SESSION_MAX_AGE, STATE_COOKIE } from '../../_lib/farm';
+import { discordEnabled, farmCookie, farmEnabled, farmRedirectUri, sealSession, SESSION_COOKIE, SESSION_MAX_AGE, STATE_COOKIE } from '../../_lib/farm';
 import { readCookie, safeReturn } from '../../_lib/seal';
 
 const DISCORD_API = 'https://discord.com/api/v10';
@@ -13,14 +13,14 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
   const [state, back] = (readCookie(request, STATE_COOKIE) ?? '').split('|');
   const target = new URL(safeReturn(back, '/farm'), url.origin);
   const finish = (result: string, session?: string) => {
-    target.searchParams.set('discord', result);
+    target.searchParams.set('login', result);
     const headers = new Headers({ location: target.toString(), 'cache-control': 'no-store' });
     headers.append('set-cookie', farmCookie(STATE_COOKIE, '', 0));
     if (session) headers.append('set-cookie', farmCookie(SESSION_COOKIE, session, SESSION_MAX_AGE));
     return new Response(null, { status: 302, headers });
   };
 
-  if (!farmEnabled(env)) return finish('error');
+  if (!farmEnabled(env) || !discordEnabled(env)) return finish('error');
   if (!state || url.searchParams.get('state') !== state) return finish('error');
   if (url.searchParams.get('error')) return finish('denied');
   const code = url.searchParams.get('code');
@@ -46,6 +46,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
   );
   if (!me?.id || !/^\d{5,25}$/.test(me.id)) return finish('error');
 
-  const session = await sealSession(env, { id: me.id, name: me.global_name || me.username || '', avatar: me.avatar ?? null });
+  const session = await sealSession(env, { provider: 'discord', id: me.id, name: me.global_name || me.username || '', avatar: me.avatar ?? null });
   return finish('connected', session);
 };
