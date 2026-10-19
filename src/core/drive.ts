@@ -1,6 +1,7 @@
 import { config } from '../config';
 import { decryptJson, type EncryptedEnvelope } from './crypto';
 import type { Snapshot } from './sync';
+import type { FarmPlayer } from './farmStorage';
 import type { Account } from './types';
 import { APP_VERSION } from './uigf';
 
@@ -22,6 +23,16 @@ export interface BackupPayload {
   version: string;
   createdAt: number;
   accounts: Account[];
+  /** Dreamsworld 農場 players (absent in backups made before it existed). */
+  farm?: FarmPlayer[];
+}
+
+/** Pulls and accounts in a backup, HoYoverse accounts and farm players together. */
+export function backupCounts(accounts: Account[], farm: FarmPlayer[] = []): { records: number; accounts: number } {
+  return {
+    records: accounts.reduce((n, a) => n + a.records.length, 0) + farm.reduce((n, p) => n + p.records.length, 0),
+    accounts: accounts.length + farm.length,
+  };
 }
 
 export interface BackupInfo {
@@ -238,19 +249,20 @@ function sanitise(accounts: Account[]): Account[] {
 }
 
 /** Exactly what a backup uploads (also used to measure the local side's size). */
-export function backupJson(accounts: Account[], createdAt = Date.now()): string {
-  const payload: BackupPayload = { app: 'pity-counts', version: APP_VERSION, createdAt, accounts: sanitise(accounts) };
+export function backupJson(accounts: Account[], farm: FarmPlayer[] = [], createdAt = Date.now()): string {
+  const payload: BackupPayload = { app: 'pity-counts', version: APP_VERSION, createdAt, accounts: sanitise(accounts), farm };
   return JSON.stringify(payload);
 }
 
-export async function uploadBackup(accounts: Account[]): Promise<BackupInfo> {
+export async function uploadBackup(accounts: Account[], farm: FarmPlayer[] = []): Promise<BackupInfo> {
   const token = await getAccessToken();
   const createdAt = Date.now();
-  const body = backupJson(accounts, createdAt);
+  const body = backupJson(accounts, farm, createdAt);
   const existing = await findBackup(token);
+  const counts = backupCounts(accounts, farm);
   const appProperties = {
-    records: String(accounts.reduce((n, a) => n + a.records.length, 0)),
-    accounts: String(accounts.length),
+    records: String(counts.records),
+    accounts: String(counts.accounts),
     createdAt: String(createdAt),
   };
   // Multipart (metadata + content) for both create and update, so appProperties stay current.
@@ -318,9 +330,9 @@ export async function cloudSnapshot(): Promise<Snapshot | undefined> {
     // Backups made before appProperties existed: read the file to count.
     const body = (await (await driveFetch(token, `${API}/files/${info.id}?alt=media`)).json()) as unknown;
     if (!isEnvelope(body) && Array.isArray((body as BackupPayload).accounts)) {
-      const list = (body as BackupPayload).accounts;
-      records = list.reduce((n, a) => n + a.records.length, 0);
-      accounts = list.length;
+      const counts = backupCounts((body as BackupPayload).accounts, (body as BackupPayload).farm);
+      records = counts.records;
+      accounts = counts.accounts;
     }
   }
   return { updatedAt: Date.parse(info.modifiedTime), bytes: Number(info.size ?? 0), records, accounts };

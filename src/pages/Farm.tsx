@@ -11,9 +11,9 @@ import {
   type FarmUnit,
 } from '../core/farm';
 import { FarmLoginRequired, farmDeleteServerData, farmLogout, farmMe, farmSync, type FarmMe } from '../core/farmApi';
-import { deleteFarmPlayer, loadFarmPlayer, saveFarmPlayer, type FarmPlayer } from '../core/farmStorage';
+import type { FarmPlayer } from '../core/farmStorage';
 import { formatDate, formatNumber, formatPercent, t, useLocale } from '../i18n';
-import { toast } from '../state/store';
+import { autoBackupAfterImport, getState, removeFarmEverywhere, restoreFarmFromDrive, saveFarm, toast, useStore } from '../state/store';
 
 const FARM_URL = 'https://dcplay.dreamsworld.top/';
 const PAGE_SIZE = 20;
@@ -354,9 +354,19 @@ export function FarmPage() {
     setSyncing(true);
     try {
       const res = await farmSync(maxId(current.records), refresh);
-      const next: FarmPlayer = { id: current.id, records: mergeFarm(current.records, res.records), fetchedAt: res.fetchedAt ?? current.fetchedAt };
-      await saveFarmPlayer(next);
+      const records = mergeFarm(current.records, res.records);
+      const gained = records.length > current.records.length;
+      const next: FarmPlayer = {
+        id: current.id,
+        records,
+        fetchedAt: res.fetchedAt ?? current.fetchedAt,
+        updatedAt: gained ? Date.now() : current.updatedAt,
+      };
+      await saveFarm(next);
+      playerRef.current = next;
       setPlayer(next);
+      // New pulls go to Google Drive like every other game's records (when Drive is connected).
+      if (gained) void autoBackupAfterImport();
       setStatus(res.status);
       setCooldownUntil(Date.now() + (res.retryAfter ? res.retryAfter * 1000 : REFRESH_COOLDOWN_MS));
       if (res.retryAfter && refresh) toast('info', t('farm.refreshWait', { n: res.retryAfter }));
@@ -370,20 +380,24 @@ export function FarmPage() {
 
   // Logged in: show what this browser has, then sync once.
   const userId = me?.user?.id;
+  // Wait for the store to have loaded this device's saved farm players.
+  const storeReady = useStore((x) => x.ready);
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !storeReady) return;
     let cancelled = false;
-    void loadFarmPlayer(userId).then((saved) => {
+    void (async () => {
+      // New device: bring this player's records back from the Drive backup first.
+      if (!getState().farm.some((p) => p.id === userId)) await restoreFarmFromDrive(userId);
       if (cancelled) return;
-      const p = saved ?? { id: userId, records: [], fetchedAt: null };
+      const p = getState().farm.find((x) => x.id === userId) ?? { id: userId, records: [], fetchedAt: null };
       playerRef.current = p;
       setPlayer(p);
       void sync(false);
-    });
+    })();
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, storeReady]);
 
   // Re-render each second while the refresh button is cooling down.
   useEffect(() => {
@@ -406,7 +420,7 @@ export function FarmPage() {
     if (!userId || !confirm(t('farm.delete.confirm'))) return;
     try {
       await farmDeleteServerData();
-      await deleteFarmPlayer(userId);
+      await removeFarmEverywhere(userId);
       setPlayer(null);
       setStatus(null);
       setMe((m) => (m ? { ...m, user: null } : m));

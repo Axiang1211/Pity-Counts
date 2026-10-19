@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { config } from '../config';
 import { DecryptError } from '../core/crypto';
-import { connectWithGoogle, downloadBackup, driveStatus, isConnected, NotConnectedError, signOut, uploadBackup } from '../core/drive';
+import { connectWithGoogle, downloadBackup, driveStatus, isConnected, NotConnectedError, signOut } from '../core/drive';
 import { lastUpdate } from '../core/staleness';
 import { formatDate, formatNumber, LOCALES, setLocale, t, useLocale } from '../i18n';
 import { DriveSync } from '../components/DriveSync';
-import { applyBackup, ensureGlobalStats, getState, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
+import { applyFullBackup, backupToDrive, ensureGlobalStats, removeAccount, renameAccount, setStatsOptIn, toast, useStore } from '../state/store';
 
 /** The user closed the Google popup or a prompt: not an error worth a toast. */
 function isCancel(err: unknown): boolean {
@@ -51,11 +51,7 @@ export function SettingsPage() {
   const backup = async () => {
     setBusy('up');
     try {
-      // Merge whatever is already in the cloud first, so backing up from an empty or
-      // outdated browser can never shrink the cloud copy.
-      const cloud = await downloadBackup(() => prompt(t('drive.legacyPrompt')));
-      if (cloud) await applyBackup(cloud.accounts);
-      const info = await uploadBackup(getState().accounts);
+      const info = await backupToDrive();
       toast('success', t('drive.uploaded', { date: formatDate(Date.parse(info.modifiedTime)) }));
     } catch (err) {
       if (err instanceof NotConnectedError) return connectWithGoogle('backup');
@@ -72,7 +68,7 @@ export function SettingsPage() {
     try {
       const payload = await downloadBackup(() => prompt(t('drive.legacyPrompt')));
       if (!payload) return toast('info', t('drive.none'));
-      const added = await applyBackup(payload.accounts);
+      const added = await applyFullBackup(payload);
       toast('success', t('drive.restored', { n: added, date: formatDate(payload.createdAt) }));
     } catch (err) {
       if (err instanceof NotConnectedError) return connectWithGoogle('restore');

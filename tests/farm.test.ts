@@ -91,3 +91,35 @@ describe('farm storage', () => {
     expect(await loadFarmPlayer('2')).toBeDefined();
   });
 });
+
+describe('farm records in the Google Drive backup', () => {
+  const player = (id: string, ids: number[], updatedAt = 1) => ({ id, records: ids.map((n) => r(n, 3, 1, 1)), fetchedAt: 10, updatedAt });
+
+  it('merges a backed-up player into the local one by record id', async () => {
+    const { mergeFarmPlayer } = await import('../src/core/farmStorage');
+    expect(mergeFarmPlayer(undefined, player('1', [1, 2]))).toMatchObject({ added: 2 });
+    const merged = mergeFarmPlayer(player('1', [2, 3]), player('1', [1, 2]));
+    expect(merged.added).toBe(1);
+    expect(merged.player.records.map((x) => x.id)).toEqual([3, 2, 1]);
+    expect(mergeFarmPlayer(player('1', [1, 2], 5), player('1', [1])).player.updatedAt).toBe(5); // nothing new: keeps its timestamp
+  });
+
+  it('counts farm players in the backup payload, its counts and the local snapshot', async () => {
+    const { backupCounts, backupJson } = await import('../src/core/drive');
+    const { localSnapshot } = await import('../src/core/sync');
+    const farm = [player('1', [1, 2, 3], 1000)];
+    const json = JSON.parse(backupJson([], farm, 5));
+    expect(json.farm).toHaveLength(1);
+    expect(backupCounts([], farm)).toEqual({ records: 3, accounts: 1 });
+    expect(localSnapshot([], backupJson([], farm), farm)).toMatchObject({ records: 3, accounts: 1, updatedAt: 1000 });
+  });
+
+  it('restores farm players from a backup, skipping one that asked to be deleted', async () => {
+    const store = await import('../src/state/store');
+    const added = await store.applyFarmBackup([player('keep', [1, 2]), player('gone', [7])], 'gone');
+    expect(added).toBe(2);
+    expect(store.getState().farm.map((p) => p.id)).toEqual(['keep']);
+    expect(await store.applyFullBackup({ accounts: [], farm: [player('keep', [1, 2, 3])] })).toBe(1);
+    expect((await loadFarmPlayer('keep'))?.records).toHaveLength(3);
+  });
+});

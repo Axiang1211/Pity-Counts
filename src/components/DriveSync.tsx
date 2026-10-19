@@ -32,15 +32,16 @@ function Badge({ side, winner, yes, no }: { side: Side; winner: Side | 'same' | 
 export function DriveSync({ quiet = false }: { quiet?: boolean }) {
   useLocale();
   const accounts = useStore((s) => s.accounts);
+  const farm = useStore((s) => s.farm);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [connected, setConnected] = useState(false);
-  const signature = accounts.map((a) => `${a.key}:${a.updatedAt}:${a.records.length}`).join('|');
+  const signature = [...accounts.map((a) => `${a.key}:${a.updatedAt}:${a.records.length}`), ...farm.map((p) => `${p.id}:${p.records.length}`)].join('|');
 
   const run = async () => {
     setState({ kind: 'checking' });
     try {
       const cloud = await cloudSnapshot();
-      const local = localSnapshot(accounts, backupJson(accounts));
+      const local = localSnapshot(accounts, backupJson(accounts, farm), farm);
       setState({ kind: 'done', cmp: compareSnapshots(local, cloud) });
     } catch (err) {
       if (err instanceof NotConnectedError) return setConnected(false);

@@ -1,4 +1,4 @@
-import type { FarmRecord } from './farm';
+import { mergeFarm, type FarmRecord } from './farm';
 
 /**
  * Farm records saved in this browser (a separate IndexedDB database from the HoYoverse
@@ -11,6 +11,24 @@ export interface FarmPlayer {
   records: FarmRecord[];
   /** When our server last fetched from the farm (ms). */
   fetchedAt: number | null;
+  /** When this device last gained records (ms) — compared with the Google Drive backup. */
+  updatedAt?: number;
+}
+
+/** Merge a backed-up copy into a local one (records by id, newest timestamps win). */
+export function mergeFarmPlayer(local: FarmPlayer | undefined, incoming: FarmPlayer): { player: FarmPlayer; added: number } {
+  if (!local) return { player: incoming, added: incoming.records.length };
+  const records = mergeFarm(local.records, incoming.records);
+  const added = records.length - local.records.length;
+  return {
+    player: {
+      id: local.id,
+      records,
+      fetchedAt: Math.max(local.fetchedAt ?? 0, incoming.fetchedAt ?? 0) || null,
+      updatedAt: added ? Date.now() : local.updatedAt,
+    },
+    added,
+  };
 }
 
 const DB_NAME = 'pity-counts-farm';
@@ -52,4 +70,8 @@ export async function saveFarmPlayer(p: FarmPlayer): Promise<void> {
 
 export async function deleteFarmPlayer(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id));
+}
+
+export function listFarmPlayers(): Promise<FarmPlayer[]> {
+  return tx('readonly', (s) => s.getAll() as IDBRequest<FarmPlayer[]>);
 }
