@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../functions/_lib/env';
 import { normaliseRecord, parsePage, readSession, sealSession } from '../functions/_lib/farm';
+import { onRequestGet as googleCallback, readIdToken } from '../functions/api/farm/google/callback';
+import { onRequestGet as googleLogin } from '../functions/api/farm/google/login';
+import { seal } from '../functions/_lib/seal';
 import { onRequestGet as callback } from '../functions/api/farm/callback';
 import { onRequestPost as del } from '../functions/api/farm/delete';
 import { onRequestGet as gacha } from '../functions/api/farm/gacha';
@@ -52,7 +55,7 @@ const row = (id: number, stars = 3, extra: Record<string, unknown> = {}) => ({
 });
 
 async function sessionCookie(id = '111122223333444455') {
-  return `pc_farm=${encodeURIComponent(await sealSession(env, { id, name: 'Axiang', avatar: null }))}`;
+  return `pc_farm=${encodeURIComponent(await sealSession(env, { provider: 'discord', id, name: 'Axiang', avatar: null }))}`;
 }
 const get = async (qs = '', cookie?: string, headers: Record<string, string> = {}) =>
   gacha(ctx(new Request(`${W}/api/farm/gacha${qs}`, { headers: { ...(cookie ? { cookie } : {}), ...headers } })));
@@ -85,7 +88,7 @@ describe('farm record parsing', () => {
 describe('Discord login', () => {
   it('is off until every secret is configured', async () => {
     expect((await login(ctx(new Request(`${W}/api/farm/login`), {}))).status).toBe(503);
-    expect(await (await me(ctx(new Request(`${W}/api/farm/me`), { DISCORD_CLIENT_ID: '1' }))).json()).toEqual({ enabled: false, user: null });
+    expect(await (await me(ctx(new Request(`${W}/api/farm/me`), { DISCORD_CLIENT_ID: '1' }))).json()).toMatchObject({ enabled: false, user: null });
   });
 
   it('asks Discord for "identify" only, with a state cookie', async () => {
@@ -100,7 +103,7 @@ describe('Discord login', () => {
   it('callback seals the Discord id into the session and revokes the Discord token', async () => {
     const state = `pc_farm_state=${encodeURIComponent('s1|/farm')}`;
     const bad = await callback(ctx(new Request(`${W}/api/farm/callback?state=zz&code=c`, { headers: { cookie: state } })));
-    expect(new URL(bad.headers.get('location')!).searchParams.get('discord')).toBe('error');
+    expect(new URL(bad.headers.get('location')!).searchParams.get('login')).toBe('error');
 
     const calls: string[] = [];
     vi.stubGlobal(
@@ -118,8 +121,66 @@ describe('Discord login', () => {
     const session = ok.headers.getSetCookie().find((c) => c.startsWith('pc_farm='))!;
     expect(session).not.toContain('111122223333444455');
     const cookie = session.split(';')[0]!;
-    expect(await readSession(new Request(W, { headers: { cookie } }), env)).toEqual({ id: '111122223333444455', name: 'Axiang', avatar: 'abc' });
-    expect(await (await me(ctx(new Request(`${W}/api/farm/me`, { headers: { cookie } })))).json()).toMatchObject({ enabled: true, user: { name: 'Axiang' } });
+    expect(await readSession(new Request(W, { headers: { cookie } }), env)).toEqual({ provider: 'discord', id: '111122223333444455', name: 'Axiang', avatar: 'abc' });
+    expect(await (await me(ctx(new Request(`${W}/api/farm/me`, { headers: { cookie } })))).json()).toMatchObject({
+      enabled: true,
+      providers: { discord: true, google: false },
+      user: { name: 'Axiang', provider: 'discord', avatarUrl: 'https://cdn.discordapp.com/avatars/111122223333444455/abc.png?size=64' },
+    });
+  });
+});
+
+describe('Google login', () => {
+  const genv = { ...env, GOOGLE_CLIENT_SECRET: 'google-secret' } as Env;
+  const idToken = (claims: Record<string, unknown>) =>
+    `h.${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(claims)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.sig`;
+  const good = {
+    iss: 'https://accounts.google.com',
+    aud: '1074602422748-1e8jcm5uigcn0svlsmnmvote34vgdmmt.apps.googleusercontent.com',
+    exp: Math.floor(now / 1000) + 3600,
+    email: 'Player@Gmail.com',
+    email_verified: true,
+    name: '翔',
+    picture: 'https://lh3.googleusercontent.com/a/abc',
+  };
+  const state = `pc_farm_gstate=${encodeURIComponent('s9|/farm')}`;
+  const run = async (claims: Record<string, unknown>) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('/token') ? Response.json({ access_token: 'ya29', id_token: idToken(claims) }) : new Response('{}'))));
+    return googleCallback(ctx(new Request(`${W}/api/farm/google/callback?state=s9&code=c`, { headers: { cookie: state } }), genv));
+  };
+
+  it('asks Google only for the email identity', async () => {
+    const res = await googleLogin(ctx(new Request(`${W}/api/farm/google/login`), genv));
+    const to = new URL(res.headers.get('location')!);
+    expect(to.searchParams.get('scope')).toBe('openid email profile');
+    expect(to.searchParams.get('redirect_uri')).toBe(`${W}/api/farm/google/callback`);
+    expect(to.searchParams.has('access_type')).toBe(false);
+  });
+
+  it('accepts only a verified email for this client, and queries the farm by that email', async () => {
+    expect(readIdToken(idToken(good))).toMatchObject({ email: 'Player@Gmail.com', name: '翔' });
+    for (const bad of [{ ...good, email_verified: false }, { ...good, aud: 'someone-else' }, { ...good, exp: 1 }]) {
+      expect(new URL((await run(bad)).headers.get('location')!).searchParams.get('login')).toBe('error');
+    }
+    const ok = await run(good);
+    expect(new URL(ok.headers.get('location')!).searchParams.get('login')).toBe('connected');
+    const cookie = ok.headers.getSetCookie().find((c) => c.startsWith('pc_farm='))!.split(';')[0]!;
+    expect(cookie).not.toContain('gmail');
+    expect(await readSession(new Request(W, { headers: { cookie } }), genv)).toMatchObject({ provider: 'google', email: 'player@gmail.com' });
+
+    const fetchMock = vi.fn(async (_url: URL) => Response.json({ records: [], has_more: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    await gacha(ctx(new Request(`${W}/api/farm/gacha?user_id=1&email=other@x.com`, { headers: { cookie } }), genv));
+    const url = fetchMock.mock.calls[0]![0];
+    expect(url.searchParams.get('email')).toBe('player@gmail.com');
+    expect(url.searchParams.has('user_id')).toBe(false);
+  });
+
+  it('works without Discord configured, and keeps old Discord cookies valid', async () => {
+    const onlyGoogle = { GOOGLE_CLIENT_SECRET: 'google-secret', DREAMSWORLD_API_KEY: 'dwf_test' } as Env;
+    expect(await (await me(ctx(new Request(`${W}/api/farm/me`), onlyGoogle))).json()).toMatchObject({ enabled: true, providers: { discord: false, google: true } });
+    const legacy = await seal('discord-secret', 'farm-discord-session', JSON.stringify({ id: '111122223333444455', name: 'Old', avatar: null }));
+    expect(await readSession(new Request(W, { headers: { cookie: `pc_farm=${encodeURIComponent(legacy)}` } }), env)).toMatchObject({ provider: 'discord', id: '111122223333444455' });
   });
 });
 

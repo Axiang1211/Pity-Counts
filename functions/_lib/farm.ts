@@ -31,35 +31,68 @@ const PER_PAGE = 100;
 /** 90 days of heavy play is far below this; it only bounds a runaway loop. */
 const MAX_PAGES = 60;
 
+export function discordEnabled(env: Env): boolean {
+  return !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET);
+}
+
+/** Google sign-in reuses the site's Google OAuth client (same secret as Drive backup). */
+export function googleEnabled(env: Env): boolean {
+  return !!env.GOOGLE_CLIENT_SECRET;
+}
+
 export function farmEnabled(env: Env): boolean {
-  return !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.DREAMSWORLD_API_KEY);
+  return !!env.DREAMSWORLD_API_KEY && (discordEnabled(env) || googleEnabled(env));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Session
 
-export interface FarmSession {
-  /** Discord user id (snowflake). */
-  id: string;
-  name: string;
-  avatar: string | null;
+/**
+ * Who is logged in. Discord players are looked up by their Discord id, Google players by their
+ * Google-verified email — in both cases only ever the identity this server verified itself.
+ */
+export type FarmSession =
+  | { provider: 'discord'; id: string; name: string; avatar: string | null }
+  | { provider: 'google'; id: string; email: string; name: string; avatar: string | null };
+
+function sessionSecret(env: Env): string | undefined {
+  return env.DISCORD_CLIENT_SECRET || env.GOOGLE_CLIENT_SECRET;
 }
 
 export async function sealSession(env: Env, s: FarmSession): Promise<string> {
-  return seal(env.DISCORD_CLIENT_SECRET!, SESSION_PURPOSE, JSON.stringify(s));
+  return seal(sessionSecret(env)!, SESSION_PURPOSE, JSON.stringify(s));
 }
 
 export async function readSession(request: Request, env: Env): Promise<FarmSession | undefined> {
   const sealed = readCookie(request, SESSION_COOKIE);
-  if (!sealed || !env.DISCORD_CLIENT_SECRET) return undefined;
-  const plain = await unseal(env.DISCORD_CLIENT_SECRET, SESSION_PURPOSE, sealed);
+  const secret = sessionSecret(env);
+  if (!sealed || !secret) return undefined;
+  const plain = await unseal(secret, SESSION_PURPOSE, sealed);
   if (!plain) return undefined;
   try {
-    const s = JSON.parse(plain) as FarmSession;
-    return /^\d{5,25}$/.test(s.id) ? s : undefined;
+    const s = JSON.parse(plain) as Partial<FarmSession> & { id?: string };
+    // Cookies from before Google sign-in existed carry no provider: they are Discord sessions.
+    if ((s.provider ?? 'discord') === 'discord') {
+      return typeof s.id === 'string' && /^\d{5,25}$/.test(s.id) ? { provider: 'discord', id: s.id, name: s.name ?? '', avatar: s.avatar ?? null } : undefined;
+    }
+    const email = (s as { email?: string }).email;
+    return s.provider === 'google' && typeof email === 'string' && email.includes('@')
+      ? { provider: 'google', id: `g:${email}`, email, name: s.name ?? '', avatar: s.avatar ?? null }
+      : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The farm API lookup for a session: Discord id or verified email. */
+export function lookupFor(s: FarmSession): Record<string, string> {
+  return s.provider === 'google' ? { email: s.email } : { user_id: s.id };
+}
+
+/** Public avatar URL for the page (Discord CDN or the Google profile picture). */
+export function avatarUrl(s: FarmSession): string | null {
+  if (s.provider === 'google') return s.avatar && s.avatar.startsWith('https://lh3.googleusercontent.com/') ? s.avatar : null;
+  return s.avatar && /^\w+$/.test(s.avatar) ? `https://cdn.discordapp.com/avatars/${s.id}/${s.avatar}.png?size=64` : null;
 }
 
 export function farmCookie(name: string, value: string, maxAge: number): string {
@@ -148,14 +181,14 @@ type PageResult = { status: 'ok'; rows: FarmRecord[]; hasMore: boolean } | { sta
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchPage(env: Env, userId: string, page: number, retried = false): Promise<PageResult> {
+async function fetchPage(env: Env, who: Record<string, string>, page: number, retried = false): Promise<PageResult> {
   // One key serves every player: stay under the API's 120 requests/minute in total.
   if (env.FARM_API_LIMITER) {
     const { success } = await env.FARM_API_LIMITER.limit({ key: 'dreamsworld-api' });
     if (!success) return { status: 'busy' };
   }
   const url = new URL(FARM_API);
-  url.search = new URLSearchParams({ user_id: userId, page: String(page), per_page: String(PER_PAGE) }).toString();
+  url.search = new URLSearchParams({ ...who, page: String(page), per_page: String(PER_PAGE) }).toString();
   let res: Response;
   try {
     res = await fetch(url, { headers: { authorization: `Bearer ${env.DREAMSWORLD_API_KEY}`, accept: 'application/json' } });
@@ -166,7 +199,7 @@ async function fetchPage(env: Env, userId: string, page: number, retried = false
     if (retried) return { status: 'busy' };
     const after = Number(res.headers.get('retry-after'));
     await sleep(Math.min(10, Math.max(5, Number.isFinite(after) ? after : 6)) * 1000);
-    return fetchPage(env, userId, page, true);
+    return fetchPage(env, who, page, true);
   }
   if (res.status === 404) return page === 1 ? { status: 'no-data' } : { status: 'ok', rows: [], hasMore: false };
   if (res.status === 401 || res.status === 403) {
@@ -190,12 +223,12 @@ async function fetchPage(env: Env, userId: string, page: number, retried = false
  */
 export async function fetchSince(
   env: Env,
-  userId: string,
+  who: Record<string, string>,
   knownMaxId: number | null,
 ): Promise<{ status: 'ok'; rows: FarmRecord[] } | { status: Failure }> {
   const rows: FarmRecord[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const r = await fetchPage(env, userId, page);
+    const r = await fetchPage(env, who, page);
     if (r.status !== 'ok') return r.status === 'no-data' && knownMaxId !== null ? { status: 'ok', rows } : r;
     let reachedKnown = false;
     for (const row of r.rows) {
@@ -267,9 +300,9 @@ export interface SyncResult {
   retryAfter?: number;
 }
 
-export async function syncPlayer(request: Request, env: Env, userId: string, opts: { since: number | null; refresh: boolean }): Promise<SyncResult> {
+export async function syncPlayer(request: Request, env: Env, session: FarmSession, opts: { since: number | null; refresh: boolean }): Promise<SyncResult> {
   const now = Date.now();
-  const key = await playerKey(userId);
+  const key = await playerKey(session.id);
   const cached = await readCache(request, key);
   const pick = (entry: FarmCacheEntry | undefined) => (entry?.records ?? []).filter((r) => opts.since === null || r.id > opts.since);
 
@@ -287,7 +320,7 @@ export async function syncPlayer(request: Request, env: Env, userId: string, opt
   }
 
   const known = cached?.records.length ? cached.records[0]!.id : null;
-  const result = await fetchSince(env, userId, known);
+  const result = await fetchSince(env, lookupFor(session), known);
   if (result.status === 'ok' || result.status === 'no-data') {
     const entry: FarmCacheEntry = {
       v: 1,

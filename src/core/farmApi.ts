@@ -1,9 +1,13 @@
 import type { FarmRecord, FarmStatus } from './farm';
 
 /** Browser side of /api/farm/*. The API key never reaches the browser. */
+export type FarmProvider = 'discord' | 'google';
+
 export interface FarmMe {
   enabled: boolean;
-  user: { id: string; name: string; avatar: string | null } | null;
+  /** Which sign-in methods the server has configured. */
+  providers?: Record<FarmProvider, boolean>;
+  user: { id: string; provider: FarmProvider; name: string; avatarUrl: string | null } | null;
 }
 
 export interface FarmSync {
@@ -38,8 +42,4 @@ export async function farmLogout(): Promise<void> {
 export async function farmDeleteServerData(): Promise<void> {
   const res = await fetch('/api/farm/delete', { method: 'POST', credentials: 'same-origin' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-}
-
-export function discordAvatar(user: { id: string; avatar: string | null }): string | undefined {
-  return user.avatar && /^[\w]+$/.test(user.avatar) ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64` : undefined;
 }

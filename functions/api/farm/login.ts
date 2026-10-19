@@ -1,10 +1,10 @@
 import { error, type Env } from '../../_lib/env';
-import { farmCookie, farmEnabled, farmRedirectUri, STATE_COOKIE } from '../../_lib/farm';
+import { discordEnabled, farmCookie, farmEnabled, farmRedirectUri, STATE_COOKIE } from '../../_lib/farm';
 import { randomState, safeReturn } from '../../_lib/seal';
 
 /** GET /api/farm/login → Discord consent screen (scope "identify" only). */
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
-  if (!farmEnabled(env)) return error(503, 'farm-disabled');
+  if (!farmEnabled(env) || !discordEnabled(env)) return error(503, 'farm-disabled');
   const back = safeReturn(new URL(request.url).searchParams.get('return'), '/farm');
   const state = randomState();
   const auth = new URL('https://discord.com/oauth2/authorize');
