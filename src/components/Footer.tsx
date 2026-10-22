@@ -1,10 +1,10 @@
 import { t } from '../i18n';
-import { href } from './router';
+import { href, type Route } from './router';
 
-export function Footer() {
+export function Footer({ route }: { route: Route }) {
   return (
     <footer class="site-footer">
-      <p class="disclaimer">{t('footer.disclaimer')}</p>
+      {route !== 'farm' && <p class="disclaimer">{t('footer.disclaimer')}</p>}
       <p class="footer-links">
         <a href={href('about')}>{t('nav.about')}</a>
         <span aria-hidden="true">·</span>

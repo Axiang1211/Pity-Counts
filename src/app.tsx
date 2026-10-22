@@ -47,7 +47,7 @@ export function App() {
         {route === 'history' && <HistoryPage key={location.pathname} />}
         {route === 'farm' && <FarmPage />}
       </main>
-      <Footer />
+      <Footer route={route} />
       <Toasts />
     </>
   );
