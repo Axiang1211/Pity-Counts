@@ -86,6 +86,9 @@ export function Dashboard() {
               {refetch.busy ? t('import.fetching', { n: refetch.progress }) : t('dashboard.refresh')}
             </button>
           )}
+          <a class="button" href={href('import')}>
+            {t('nav.import')}
+          </a>
           <button type="button" class="button button-primary" onClick={() => setSharing(true)}>
             {t('share.open')}
           </button>

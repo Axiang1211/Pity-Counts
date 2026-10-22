@@ -4,11 +4,12 @@ import { LOCALES, setLocale, t, useLocale } from '../i18n';
 import { setGame, useStore } from '../state/store';
 import { href, navigate, type Route } from './router';
 
-const NAV: Route[] = ['dashboard', 'import', 'guide', 'settings'];
+const NAV: Route[] = ['dashboard', 'guide', 'settings'];
 
 export function Header({ route }: { route: Route }) {
   const locale = useLocale();
   const game = useStore((s) => s.game);
+  const currentGame = route === 'farm' ? 'dcplay' : game;
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -21,6 +22,9 @@ export function Header({ route }: { route: Route }) {
   return (
     <header class={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
       <div class="floating-nav-island">
+        <div class="header-current-game" aria-hidden={!scrolled}>
+          {t(`game.${currentGame}`)}
+        </div>
         <div class="header-row">
           <a class="brand" href={href('dashboard')}>
             <img class="brand-mark" src="/brand/mark-128.webp" width="34" height="34" alt="" />
