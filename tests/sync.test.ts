@@ -11,16 +11,42 @@ describe('compareSnapshots', () => {
     expect(c.anomaly).toBeUndefined();
   });
 
-  it('flags a newer cloud backup that lost records', () => {
+  it('does not ask for a size check for a small difference in records or size', () => {
     const c = compareSnapshots(snap(5 * H, 200_000, 1500), snap(10 * H, 190_000, 1490));
     expect(c.newer).toBe('cloud');
-    expect(c.anomaly).toMatchObject({ side: 'cloud', missingRecords: 10 });
+    expect(c.anomaly).toBeUndefined();
   });
 
-  it('flags a newer copy under half the size even when the count is unknown', () => {
+  it('does not flag a smaller local copy, even when it is newer', () => {
     const c = compareSnapshots(snap(10 * H, 40_000, null), snap(5 * H, 200_000, 1500));
-    expect(c.anomaly).toMatchObject({ side: 'local', missingRecords: null });
-    expect(c.anomaly!.sizeRatio).toBeCloseTo(0.2);
+    expect(c.anomaly).toBeUndefined();
+  });
+
+  it.each([5 * H, 10 * H, 15 * H])('flags a cloud copy under half the local size at timestamp %s', cloudTime => {
+    const c = compareSnapshots(snap(10 * H, 200_000, 1500), snap(cloudTime, 40_000, 300));
+    expect(c.anomaly).toEqual({ side: 'cloud', missingRecords: 1200, sizeRatio: 0.2 });
+  });
+
+  it.each([100_000, 100_001, 200_000, 300_000])('does not flag cloud size %s at or above the 50%% boundary', bytes => {
+    expect(compareSnapshots(snap(5 * H, 200_000, 1500), snap(10 * H, bytes, 500)).anomaly).toBeUndefined();
+  });
+
+  it('flags just below 50% even if record counts match or are unknown', () => {
+    for (const count of [1500, null]) {
+      expect(compareSnapshots(snap(5 * H, 200_000, 1500), snap(5 * H, 99_999, count)).anomaly)
+        .toEqual({ side: 'cloud', missingRecords: null, sizeRatio: 0.499995 });
+    }
+  });
+
+  it('handles empty cloud content without relying on the record count', () => {
+    expect(compareSnapshots(snap(5 * H, 200_000, 1500), snap(0, 80, 0, 0)).anomaly)
+      .toMatchObject({ side: 'cloud', missingRecords: 1500 });
+  });
+
+  it('does not flag invalid sizes or divide by zero', () => {
+    for (const [localBytes, cloudBytes] of [[0, 0], [0, 100], [NaN, 100], [100, NaN], [Infinity, 100], [100, -1]]) {
+      expect(compareSnapshots(snap(0, localBytes!, null), snap(H, cloudBytes!, null)).anomaly).toBeUndefined();
+    }
   });
 
   it('treats identical content as in sync whatever the timestamps', () => {

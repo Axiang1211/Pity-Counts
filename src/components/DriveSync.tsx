@@ -26,8 +26,8 @@ function Badge({ side, winner, yes, no }: { side: Side; winner: Side | 'same' | 
  * sign-in window from a user gesture.
  */
 /**
- * @param quiet dashboard mode: render nothing unless there is something to act on (a side is
- *   newer, an anomaly, no backup yet, an error). Settings shows it in full.
+ * @param quiet dashboard mode: show only a substantially smaller cloud copy or a check error.
+ * Settings keeps the complete comparison available.
  */
 export function DriveSync({ quiet = false }: { quiet?: boolean }) {
   useLocale();
@@ -69,7 +69,7 @@ export function DriveSync({ quiet = false }: { quiet?: boolean }) {
   if (!connected) return null;
   if (quiet) {
     if (state.kind === 'idle' || state.kind === 'checking') return null;
-    if (state.kind === 'done' && state.cmp.cloud && state.cmp.inSync) return null;
+    if (state.kind === 'done' && !state.cmp.anomaly) return null;
   }
 
   return (
@@ -172,7 +172,7 @@ function Result({ cmp, onRecheck, quiet }: { cmp: Comparison; onRecheck: () => v
     <>
       {a ? (
         <div class="staleness staleness-danger sync-anomaly" role="alert">
-          <strong>{t('sync.anomalyTitle', { side: t(`sync.${a.side}`) })}</strong>
+          <strong>{t('sync.anomalyTitle')}</strong>
           <span>
             {a.missingRecords !== null
               ? t('sync.anomalyRecords', { n: formatNumber(a.missingRecords), pct: formatPercent(a.sizeRatio, 0) })

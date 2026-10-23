@@ -3,8 +3,8 @@ import type { Account } from './types';
 
 /**
  * Compares this device's history with the Google Drive backup so the UI can say which side is
- * newer / larger, and flag the dangerous case: the *newest* copy holding noticeably *less* —
- * typically a backup made from an empty or freshly-cleared browser.
+ * newer / larger. Ask the player to check sizes only when the cloud copy is less than
+ * half the size of this device's copy, regardless of either copy's timestamp.
  */
 export interface Snapshot {
   /** Epoch ms of the last change (local) or of the backup (cloud). 0 = nothing yet. */
@@ -25,11 +25,11 @@ export interface Comparison {
   larger: Side | 'same' | null;
   /** Same records and (almost) the same size: nothing to do, whatever the timestamps say. */
   inSync: boolean;
-  /** Newest side looks truncated. */
-  anomaly?: { side: Side; missingRecords: number | null; sizeRatio: number };
+  /** Cloud copy is substantially smaller than the local copy. */
+  anomaly?: { side: 'cloud'; missingRecords: number | null; sizeRatio: number };
 }
 
-/** Newer copy under half the size of the older one counts as "suspiciously small". */
+/** Only a cloud copy strictly under half the local size needs a size check. */
 export const SHRINK_RATIO = 0.5;
 /** Timestamps within this window are treated as the same moment. */
 const SAME_TIME_MS = 60_000;
@@ -56,15 +56,11 @@ export function compareSnapshots(local: Snapshot, cloud: Snapshot | undefined): 
     local.records === cloud.records &&
     Math.abs(local.bytes - cloud.bytes) <= Math.max(local.bytes, cloud.bytes) * 0.02;
   const result: Comparison = { local, cloud, newer, larger, inSync };
-  if (newer === 'same' || inSync) return result;
-
-  const recent = newer === 'local' ? local : cloud;
-  const old = newer === 'local' ? cloud : local;
-  if (old.bytes === 0 || (old.records ?? 0) === 0) return result;
-  const sizeRatio = recent.bytes / old.bytes;
-  const missing = recent.records !== null && old.records !== null ? old.records - recent.records : null;
-  if ((missing !== null && missing > 0) || sizeRatio < SHRINK_RATIO) {
-    result.anomaly = { side: newer, missingRecords: missing !== null && missing > 0 ? missing : null, sizeRatio };
+  if (!Number.isFinite(local.bytes) || !Number.isFinite(cloud.bytes) || local.bytes <= 0 || cloud.bytes < 0) return result;
+  const sizeRatio = cloud.bytes / local.bytes;
+  if (sizeRatio < SHRINK_RATIO) {
+    const missing = local.records !== null && cloud.records !== null ? local.records - cloud.records : null;
+    result.anomaly = { side: 'cloud', missingRecords: missing !== null && missing > 0 ? missing : null, sizeRatio };
   }
   return result;
 }
