@@ -15,7 +15,7 @@ export function MonthlyChart({ records }: { records: GachaRecord[] }) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const resize = new ResizeObserver(() => setAvailable(el.clientWidth));
+    const resize = new ResizeObserver(() => setAvailable(Math.floor(el.getBoundingClientRect().width)));
     resize.observe(el);
     return () => resize.disconnect();
   }, [months.length]);
@@ -75,7 +75,7 @@ export function MonthlyChart({ records }: { records: GachaRecord[] }) {
               {months.map((m, i) => <circle key={m.month} cx={x(i)} cy={y(m[`r${r}`] * progress)} r={hover === i ? 4.5 : 3} />)}
             </g>;
           })}
-          {months.map((m, i) => <rect key={m.month} class="hit" x={months.length === 1 ? 0 : Math.max(0, x(i) - step / 2)} y={TOP} width={months.length === 1 ? width : step} height={HEIGHT}
+          {months.map((m, i) => <rect key={m.month} class="hit" x={months.length === 1 ? 0 : Math.max(0, x(i) - step / 2)} y={TOP} width={months.length === 1 ? width : Math.min(width, x(i) + step / 2) - Math.max(0, x(i) - step / 2)} height={HEIGHT}
             onPointerEnter={() => setHover(i)} onClick={() => setHover(i)}><title>{`${m.month}: ${m.total} (3★ ${m.r3}, 4★ ${m.r4}, 5★ ${m.r5})`}</title></rect>)}
           {hover !== null && <line class="crosshair" x1={x(hover)} x2={x(hover)} y1={TOP} y2={y(0)} />}
         </svg>
