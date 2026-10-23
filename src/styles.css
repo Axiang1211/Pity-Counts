@@ -1113,7 +1113,11 @@ textarea {
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .tag {
-  display: inline-block;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: calc(3em + 14px);
+  line-height: 1.4;
+  text-align: center;
   font-size: 0.72rem;
   font-weight: 700;
   border-radius: 6px;
@@ -1379,15 +1383,18 @@ textarea {
 
 /* 5-Star Pull Rows inside PoolCard */
 .five-chips {
+  --pull-columns: 38px minmax(0, 1fr) minmax(36px, 0.8fr) 3ch max-content;
   list-style: none;
   padding: 0;
   margin: 0 0 8px;
   display: grid;
-  gap: 6px;
+  grid-template-columns: var(--pull-columns);
+  gap: 6px 8px;
 }
 .five-chip {
   display: grid;
-  grid-template-columns: 24px minmax(88px, auto) 1fr auto auto;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--pull-columns);
   align-items: center;
   gap: 8px;
   padding: 4px 8px 4px 6px;
@@ -1395,10 +1402,15 @@ textarea {
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 0.85rem;
-  transition: transform 180ms var(--ease-out-expo), border-color 180ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 .five-chip:hover {
-  transform: translateX(2px);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+}
+@supports (grid-template-columns: subgrid) {
+  .five-chip {
+    grid-template-columns: subgrid;
+  }
 }
 .five-chip-name {
   white-space: nowrap;
@@ -2837,5 +2849,7 @@ details summary {
 @media (max-width: 700px) {
   .tally-grid { grid-template-columns: minmax(0, 1fr); }
   .pool-tally .pool-table th, .pool-tally .pool-table td { padding-inline: 3px; }
-  .five-chip { grid-template-columns: 24px minmax(0, 1fr) minmax(24px, .65fr) auto auto; gap: 5px; }
+  .five-chips { --pull-columns: 35px minmax(0, 1fr) minmax(24px, .65fr) 3ch max-content; column-gap: 5px; }
+  .five-chip { column-gap: 5px; }
+  .five-inline-bar { min-width: 24px; }
 }
