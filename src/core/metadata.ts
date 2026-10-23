@@ -197,6 +197,28 @@ export class MetadataIndex {
     return list.filter((b) => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS);
   }
 
+  /** Display attribution only; never change the shared-pity rate-up calculation. */
+  bannerInfo(record: GachaRecord, timezone: number): { banners: MetaBanner[]; approximate: boolean; concurrent: boolean } {
+    const at = recordEpoch(record.time, timezone);
+    const all = this.candidateBanners(record);
+    const near = all.filter(b => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS);
+    const id = this.resolveItemId(record);
+    // A featured 5★ is stronger evidence than the nominal UTC+8 boundary.
+    const featured = record.rank === 5 ? near.filter(b => b.up5.includes(id)) : [];
+    let candidates = featured.length ? featured : near;
+    if (!featured.length && record.source !== 'excel' && this.game === 'hk4e') {
+      candidates = candidates.filter(b => b.g === record.gachaType);
+    }
+    // Outside Asia the schedule may be shifted. Keep neighbouring possibilities for losses.
+    const exact = candidates.filter(b => at >= b.start && at <= b.end);
+    if (timezone === 8 && exact.length) candidates = exact;
+    const banners = candidates.map(({ start: _s, end: _e, ...b }) => b);
+    const approximate = candidates.some(b => at < b.start || at > b.end);
+    // HSR / ZZZ metadata combines simultaneous event banners in a single up5 list.
+    const combined = this.game !== 'hk4e' && candidates.some(b => b.up5.length > 1);
+    return { banners, approximate, concurrent: candidates.length > 1 || (combined && !featured.length) };
+  }
+
   private candidateBanners(record: GachaRecord): ParsedBanner[] {
     // Genshin's two concurrent character banners (301 / 400) share one pity pool, and
     // spreadsheet exports (paimon.moe) merge them; a lost 50/50 always yields a standard

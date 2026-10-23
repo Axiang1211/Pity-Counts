@@ -5,7 +5,7 @@ import { ExportPanel } from '../components/ExportPanel';
 import { Highlights } from '../components/Highlights';
 import { LuckCard } from '../components/LuckCard';
 import { MonthlyChart } from '../components/MonthlyChart';
-import { PityHistogram } from '../components/PityHistogram';
+import { PoolTally } from '../components/PoolTally';
 import { PoolCard } from '../components/PoolCard';
 import { PromoSlot } from '../components/PromoSlot';
 import { href } from '../components/router';
@@ -156,11 +156,11 @@ export function Dashboard() {
       <section aria-labelledby="charts-title">
         <h2 id="charts-title" class="section-title">{t('dashboard.charts')}</h2>
         <MonthlyChart records={account.records} />
-        <div class="pool-grid">
+        <div class="tally-grid">
           {analysis.pools
-            .filter((p) => p.fiveStars.length > 0)
+            .filter((p) => p.total > 0)
             .map((p) => (
-              <PityHistogram key={p.rule.id} pool={p} />
+              <PoolTally key={`${account.key}:${p.rule.id}`} pool={p} meta={meta} timezone={account.timezone} />
             ))}
         </div>
       </section>

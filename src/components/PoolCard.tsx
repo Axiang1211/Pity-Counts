@@ -17,7 +17,7 @@ export function guaranteeLabel(p: PoolAnalysis): string {
 const fmtAvg = (v: number | null) => (v === null ? '—' : formatNumber(v, 2));
 const pct = (n: number, total: number) => (total ? formatPercent(n / total, 2) : '—');
 
-function Rows({ label, stats, total, tracked, game, cls }: { label: string; stats: RarityStats; total: number; tracked: boolean; game: GameId; cls: string }) {
+export function PoolStatsRows({ label, stats, total, tracked, game, cls }: { label: string; stats: RarityStats; total: number; tracked: boolean; game: GameId; cls: string }) {
   const trials = stats.wins + stats.losses;
   return (
     <>
@@ -218,8 +218,8 @@ export function PoolCard({ pool, meta, game }: { pool: PoolAnalysis; meta: Metad
                   </tr>
                 </thead>
                 <tbody>
-                  <Rows label="5★" stats={pool.five} total={pool.total} tracked={tracked} game={game} cls="r5" />
-                  <Rows label="4★" stats={pool.four} total={pool.total} tracked={tracked} game={game} cls="r4" />
+                  <PoolStatsRows label="5★" stats={pool.five} total={pool.total} tracked={tracked} game={game} cls="r5" />
+                  <PoolStatsRows label="4★" stats={pool.four} total={pool.total} tracked={tracked} game={game} cls="r4" />
                 </tbody>
               </table>
             </div>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { AccountBar } from '../components/AccountBar';
 import { ItemIcon } from '../components/ItemIcon';
+import { BannerInfo } from '../components/BannerInfo';
 import { PityBars } from '../components/PityBars';
 import { pityTone } from '../components/pityTone';
 import { RarityDonut } from '../components/RarityDonut';
@@ -24,8 +25,6 @@ export function kindLabel(row: Pick<HistoryRow, 'kind' | 'record'>, game: GameId
 function Row({ row, pool, meta, lang, game, tz }: { row: HistoryRow; pool: PoolAnalysis; meta: MetadataIndex; lang: MetaLang; game: GameId; tz: number }) {
   const { record } = row;
   const name = meta.displayName(record, lang);
-  const banners = record.rank >= 4 ? meta.bannersAt(record, tz) : [];
-  const featured = [...new Set(banners.flatMap((b) => b.up5))];
   const showOutcome = row.outcome === 'won' || row.outcome === 'lost' || row.outcome === 'guaranteed';
   return (
     <tr class={`row-r${record.rank}`}>
@@ -57,17 +56,8 @@ function Row({ row, pool, meta, lang, game, tz }: { row: HistoryRow; pool: PoolA
       </td>
       <td>{formatNumber(row.roll)}</td>
       <td class="cell-banner">
-        {featured.length ? (
-          <span class="banner-icons">
-            {featured.map((id) => {
-              const n = meta.displayName({ itemId: id, name: '' }, lang);
-              return (
-                <span key={id} title={n}>
-                  <ItemIcon record={{ itemId: id, rank: 5 }} meta={meta} name={n} size={24} />
-                </span>
-              );
-            })}
-          </span>
+        {record.rank >= 4 ? (
+          <BannerInfo record={record} meta={meta} lang={lang} timezone={tz} />
         ) : (
           <span class="muted">—</span>
         )}

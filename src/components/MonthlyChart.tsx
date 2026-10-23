@@ -1,174 +1,87 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { monthlyPulls, niceMax, type MonthBucket } from '../core/monthly';
+import { monthlyPulls, niceMax } from '../core/monthly';
 import type { GachaRecord } from '../core/types';
 import { formatNumber, t } from '../i18n';
 
-const STEP = 26;
-const BAR = 18;
-const PLOT_H = 190;
-const TOP = 22;
-const AXIS_H = 34;
-/** Bars start here inside the scrolling plot; the y-axis sits in its own fixed column. */
-const LEFT = 4;
-const AXIS_W = 40;
-/** 2px surface gap between stacked segments, so neighbours never touch. */
-const GAP = 2;
+const TOP = 16, HEIGHT = 230, BOTTOM = 64, AXIS = 42, PAD = 36;
 
-/**
- * Pulls per month, stacked by rarity (3★ at the base, 5★ on top). One y-axis, recessive grid,
- * 4px rounded data-end, direct labels only on the peak and the latest month, hover tooltip,
- * and a table view for exact numbers.
- */
 export function MonthlyChart({ records }: { records: GachaRecord[] }) {
   const months = useMemo(() => monthlyPulls(records), [records]);
+  const plot = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ b: MonthBucket; x: number } | null>(null);
-
+  const [available, setAvailable] = useState(600);
+  const [progress, setProgress] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollLeft = el.scrollWidth;
+    if (!el) return;
+    const resize = new ResizeObserver(() => setAvailable(el.clientWidth));
+    resize.observe(el);
+    return () => resize.disconnect();
   }, [months.length]);
-
-  if (months.length === 0) return null;
-  const max = niceMax(Math.max(...months.map((m) => m.total)));
-  const y = (v: number) => TOP + PLOT_H - (v / max) * PLOT_H;
-  const width = LEFT + months.length * STEP + 8;
-  const peak = months.reduce((a, b) => (b.total > a.total ? b : a));
-  const latest = months.at(-1)!;
-  const active = months.filter((m) => m.total > 0);
-  // Near the right edge of the visible area, show the tooltip on the left of the bar.
+  useEffect(() => {
+    const el = plot.current;
+    if (!el) return;
+    setProgress(0);
+    setHover(null);
+    let frame = 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const show = () => {
+      if (reduced.matches) { setProgress(1); return; }
+      let start: number | undefined;
+      const animate = (now: number) => {
+        start ??= now;
+        const p = Math.min(1, (now - start) / 1100);
+        setProgress(1 - (1 - p) ** 3);
+        if (p < 1) frame = requestAnimationFrame(animate);
+      };
+      frame = requestAnimationFrame(animate);
+    };
+    const onMotion = () => { if (reduced.matches) { cancelAnimationFrame(frame); setProgress(1); } };
+    reduced.addEventListener('change', onMotion);
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) { observer.disconnect(); show(); }
+    }, { threshold: 0.25 });
+    observer.observe(el);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); reduced.removeEventListener('change', onMotion); };
+  }, [months]);
+  if (!months.length) return null;
+  const width = Math.max(available, months.length * 32 + PAD * 2);
+  const step = (width - PAD * 2) / Math.max(1, months.length - 1);
+  const x = (i: number) => months.length === 1 ? width / 2 : PAD + i * step;
+  const max = niceMax(Math.max(...months.map(m => Math.max(m.r3, m.r4, m.r5))));
+  const y = (v: number) => TOP + HEIGHT - v / max * HEIGHT;
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const peak = months.reduce((a, b) => b.total > a.total ? b : a);
+  const active = months.filter(m => m.total > 0);
+  const avg = active.reduce((s, m) => s + m.total, 0) / active.length;
+  const selected = hover === null ? undefined : months[hover];
   const sc = scroller.current;
-  const flip = !!hover && !!sc && hover.x > sc.scrollLeft + sc.clientWidth - 150;
-  const avg = active.length ? active.reduce((s, m) => s + m.total, 0) / active.length : 0;
-
-  return (
-    <figure class="card chart-card monthly-chart">
-      <figcaption>
-        <h3>{t('monthly.title')}</h3>
-        <span class="chart-legend">
-          {([5, 4, 3] as const).map((r) => (
-            <span key={r}>
-              <i class={`swatch r${r}`} aria-hidden="true" />
-              {r}★
-            </span>
-          ))}
-        </span>
-      </figcaption>
-      <p class="muted small monthly-summary">
-        {t('monthly.summary', { avg: formatNumber(avg, 0), peak: peak.month, n: formatNumber(peak.total) })}
-      </p>
-      <div class="monthly-plot">
-        <svg class="chart monthly-axis" width={AXIS_W} height={TOP + PLOT_H + AXIS_H} aria-hidden="true">
-          {[0, 0.5, 1].map((g) => (
-            <text key={g} class="axis-label" x={AXIS_W - 6} y={y(max * g) + 4} text-anchor="end">
-              {formatNumber(max * g)}
-            </text>
-          ))}
+  const flip = hover !== null && !!sc && x(hover) > sc.scrollLeft + sc.clientWidth - 155;
+  return <figure class="card chart-card monthly-chart">
+    <figcaption><h3>{t('monthly.title')}</h3><span class="chart-legend">{([3, 4, 5] as const).map(r => <span key={r}><i class={`swatch r${r}`} aria-hidden="true" />{r}★</span>)}</span></figcaption>
+    <p class="muted small monthly-summary">{t('monthly.summary', { avg: formatNumber(avg, 0), peak: peak.month, n: formatNumber(peak.total) })}</p>
+    <div class="monthly-plot" ref={plot}>
+      <svg class="chart monthly-axis" width={AXIS} height={TOP + HEIGHT + BOTTOM} aria-hidden="true">{ticks.map(g => <text key={g} class="axis-label" x={AXIS - 8} y={y(max * g) + 4} text-anchor="end">{formatNumber(max * g, Number.isInteger(max * g) ? 0 : 1)}</text>)}</svg>
+      <div class="monthly-scroll" ref={scroller} onPointerLeave={() => setHover(null)}>
+        <svg class="chart monthly-lines" width={width} height={TOP + HEIGHT + BOTTOM} viewBox={`0 0 ${width} ${TOP + HEIGHT + BOTTOM}`} role="img" aria-label={t('monthly.aria')}>
+          {ticks.map(g => <line key={g} class={g ? 'grid' : 'baseline'} x1={0} x2={width} y1={y(max * g)} y2={y(max * g)} />)}
+          {months.map((m, i) => <g key={m.month}><line class="grid month-grid" x1={x(i)} x2={x(i)} y1={TOP} y2={y(0)} /><text class="axis-label" transform={`translate(${x(i) + 3},${y(0) + 14}) rotate(-60)`} text-anchor="end">{m.month}</text></g>)}
+          {([3, 4, 5] as const).map(r => {
+            const line = months.map((m, i) => `${i ? 'L' : 'M'}${x(i)},${y(m[`r${r}`] * progress)}`).join(' ');
+            return <g key={r} class={`monthly-series series-r${r}`}>
+              <path class="series-area" d={`${line} L${x(months.length - 1)},${y(0)} L${x(0)},${y(0)} Z`} />
+              <path class="series-line" d={line} />
+              {months.map((m, i) => <circle key={m.month} cx={x(i)} cy={y(m[`r${r}`] * progress)} r={hover === i ? 4.5 : 3} />)}
+            </g>;
+          })}
+          {months.map((m, i) => <rect key={m.month} class="hit" x={months.length === 1 ? 0 : Math.max(0, x(i) - step / 2)} y={TOP} width={months.length === 1 ? width : step} height={HEIGHT}
+            onPointerEnter={() => setHover(i)} onClick={() => setHover(i)}><title>{`${m.month}: ${m.total} (3★ ${m.r3}, 4★ ${m.r4}, 5★ ${m.r5})`}</title></rect>)}
+          {hover !== null && <line class="crosshair" x1={x(hover)} x2={x(hover)} y1={TOP} y2={y(0)} />}
         </svg>
-        <div class="monthly-scroll" ref={scroller} onPointerLeave={() => setHover(null)}>
-          <svg class="chart" width={width} height={TOP + PLOT_H + AXIS_H} viewBox={`0 0 ${width} ${TOP + PLOT_H + AXIS_H}`} role="img" aria-label={t('monthly.aria')}>
-            {[0.5, 1].map((g) => (
-              <line key={g} class="grid" x1={0} x2={width} y1={y(max * g)} y2={y(max * g)} />
-            ))}
-            <line class="baseline" x1={0} x2={width} y1={y(0)} y2={y(0)} />
-            {months.map((m, i) => {
-              const x = LEFT + i * STEP + (STEP - BAR) / 2;
-              const segs = (
-                [
-                  ['r3', m.r3],
-                  ['r4', m.r4],
-                  ['r5', m.r5],
-                ] as const
-              ).filter(([, v]) => v > 0);
-              let base = 0;
-              const [yy, mm] = m.month.split('-');
-              return (
-                <g key={m.month}>
-                  {segs.map(([cls, v], si) => {
-                    const top = y(base + v);
-                    const bottom = y(base) - (si > 0 ? GAP : 0);
-                    base += v;
-                    const h = Math.max(1, bottom - top);
-                    const isTop = si === segs.length - 1;
-                    // Only the top segment gets the rounded data-end.
-                    return isTop ? (
-                      <path key={cls} class={`mbar ${cls}`} d={roundedTop(x, top, BAR, h, Math.min(4, h))} />
-                    ) : (
-                      <rect key={cls} class={`mbar ${cls}`} x={x} y={top} width={BAR} height={h} />
-                    );
-                  })}
-                  {(m === peak || m === latest) && m.total > 0 && (
-                    <text class="bar-label" x={x + BAR / 2} y={y(m.total) - 6} text-anchor="middle">
-                      {formatNumber(m.total)}
-                    </text>
-                  )}
-                  {(mm === '01' || i === 0) && (
-                    <text class="axis-label" x={x + BAR / 2} y={TOP + PLOT_H + 30} text-anchor="middle">
-                      {yy}
-                    </text>
-                  )}
-                  {i % 3 === 0 && (
-                    <text class="axis-label" x={x + BAR / 2} y={TOP + PLOT_H + 14} text-anchor="middle">
-                      {Number(mm)}
-                    </text>
-                  )}
-                  <rect
-                    class="hit"
-                    x={LEFT + i * STEP}
-                    y={TOP}
-                    width={STEP}
-                    height={PLOT_H}
-                    onPointerEnter={() => setHover({ b: m, x: LEFT + i * STEP + STEP / 2 })}
-                  />
-                </g>
-              );
-            })}
-            {hover && <line class="crosshair" x1={hover.x} x2={hover.x} y1={TOP} y2={TOP + PLOT_H} />}
-          </svg>
-          {hover && (
-            <div class={`chart-tip ${flip ? 'is-flipped' : ''}`} style={{ left: `${hover.x}px` }} role="status">
-              <b>{hover.b.month}</b>
-              <span>{t('monthly.tipTotal', { n: formatNumber(hover.b.total) })}</span>
-              {([5, 4, 3] as const).map((r) => (
-                <span key={r}>
-                  <i class={`swatch r${r}`} aria-hidden="true" /> {r}★ {formatNumber(hover.b[`r${r}`])}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        {selected && hover !== null && <div class={`chart-tip ${flip ? 'is-flipped' : ''}`} style={{ left: `${x(hover)}px` }} role="status"><b>{selected.month}</b><span>{t('monthly.tipTotal', { n: formatNumber(selected.total) })}</span>{([3, 4, 5] as const).map(r => <span key={r}><i class={`swatch r${r}`} aria-hidden="true" /> {r}★ {formatNumber(selected[`r${r}`])}</span>)}</div>}
       </div>
-      <details class="monthly-table">
-        <summary class="small">{t('monthly.table')}</summary>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">{t('monthly.month')}</th>
-                <th scope="col">{t('monthly.total')}</th>
-                <th scope="col">5★</th>
-                <th scope="col">4★</th>
-                <th scope="col">3★</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...months].reverse().map((m) => (
-                <tr key={m.month}>
-                  <th scope="row">{m.month}</th>
-                  <td>{formatNumber(m.total)}</td>
-                  <td>{m.r5}</td>
-                  <td>{m.r4}</td>
-                  <td>{m.r3}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
-    </figure>
-  );
-}
-
-function roundedTop(x: number, y: number, w: number, h: number, r: number): string {
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+    </div>
+    <details class="monthly-table"><summary class="small">{t('monthly.table')}</summary><div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">{t('monthly.month')}</th><th scope="col">{t('monthly.total')}</th><th scope="col">5★</th><th scope="col">4★</th><th scope="col">3★</th></tr></thead><tbody>{[...months].reverse().map(m => <tr key={m.month}><th scope="row">{m.month}</th><td>{formatNumber(m.total)}</td><td>{m.r5}</td><td>{m.r4}</td><td>{m.r3}</td></tr>)}</tbody></table></div></details>
+  </figure>;
 }

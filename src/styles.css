@@ -2808,3 +2808,34 @@ details summary {
   color: var(--muted);
   margin-top: 6px;
 }
+
+/* Rarity trends and compact, inspectable pull history. */
+.monthly-series { color: var(--r3); }
+.series-r3 { color: #70b4ce; }
+.series-r4 { color: var(--r4); }
+.series-r5 { color: var(--r5); }
+.monthly-chart .swatch.r3 { background: #70b4ce; }
+.series-area { fill: currentColor; opacity: .22; }
+.series-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.monthly-series circle { fill: currentColor; stroke: var(--surface); stroke-width: .6; }
+.chart .month-grid { opacity: .35; }
+.tally-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.pool-tally { min-width: 0; }
+.pool-tally .pool-head { flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pool-tally .row-r5 { color: var(--r5); }
+.pool-tally .row-r4 { color: var(--r4); }
+.tally-hint { margin: 14px 0 10px; }
+.tally-pulls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.tally-pull { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 10px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); cursor: pointer; font-variant-numeric: tabular-nums; }
+.tally-pull:hover, .tally-pull.is-selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); }
+.tally-pull:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tally-detail { margin: 10px 0 16px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+.tally-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.banner-info { display: grid; gap: 5px; font-size: .85rem; margin-top: 8px; overflow-wrap: anywhere; }
+.banner-period { display: block; margin-top: 3px; }
+.history-table .cell-banner { min-width: 220px; white-space: normal; }
+@media (max-width: 700px) {
+  .tally-grid { grid-template-columns: minmax(0, 1fr); }
+  .pool-tally .pool-table th, .pool-tally .pool-table td { padding-inline: 3px; }
+  .five-chip { grid-template-columns: 24px minmax(0, 1fr) minmax(24px, .65fr) auto auto; gap: 5px; }
+}
