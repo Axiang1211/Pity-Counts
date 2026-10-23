@@ -305,16 +305,11 @@ export async function applyFullBackup(payload: { accounts: Account[]; farm?: Far
 }
 
 /**
- * Back up to Google Drive: merge the cloud copy first, so backing up from an empty or outdated
- * browser can never shrink it, then upload accounts and farm players together.
+ * Back up to Google Drive using this device as the source of truth, replacing the cloud copy.
+ * Never restore or merge cloud records into local state as a side effect of backing up.
  * `dropFarmId` removes one farm player from the cloud too ("delete my data").
  */
 export async function backupToDrive(opts: { dropFarmId?: string } = {}): Promise<Awaited<ReturnType<typeof uploadBackup>>> {
-  const cloud = await downloadBackup(() => (typeof prompt === 'function' ? prompt(t('drive.legacyPrompt')) : null));
-  if (cloud) {
-    await applyBackup(cloud.accounts);
-    await applyFarmBackup(cloud.farm, opts.dropFarmId);
-  }
   return uploadBackup(state.accounts, state.farm.filter((p) => p.id !== opts.dropFarmId));
 }
 
