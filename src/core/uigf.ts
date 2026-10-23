@@ -57,6 +57,9 @@ function toRecord(game: GameId, uid: string, raw: Json, lang: string): GachaReco
   };
   if (raw.gacha_id) record.gachaId = str(raw.gacha_id);
   if (raw.count && str(raw.count) !== '1') record.count = str(raw.count);
+  // Keep derived IDs distinct from official pull IDs across a JSON round-trip.
+  // Otherwise a later API sync counts both copies of the same pull.
+  if (raw.pity_counts_source === 'excel') record.source = 'excel';
   const recLang = str(raw.lang) || lang;
   if (recLang) record.lang = recLang;
   return record;
@@ -175,6 +178,7 @@ function exportItem(game: GameId, r: GachaRecord, meta: MetadataIndex | undefine
   };
   if (game === 'hk4e') item.uigf_gacha_type = uigfGachaType(r.gachaType);
   if (game === 'hkrpg') item.gacha_id = r.gachaId ?? '';
+  if (r.source === 'excel') item.pity_counts_source = 'excel';
   return item;
 }
 

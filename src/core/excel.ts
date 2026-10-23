@@ -399,6 +399,14 @@ export function parseTrackerJson(
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
 
+  // Standard interchange files also contain arrays of numeric IDs and timestamps.
+  // Let parseInterchange handle them before the permissive tracker detection below.
+  const info = data.info as Record<string, unknown> | undefined;
+  if (info && typeof info === 'object' && (
+    (typeof info.version === 'string' && /^v4\./.test(info.version)) ||
+    info.uigf_version || info.srgf_version || (info.uid && Array.isArray(data.list))
+  )) return undefined;
+
   // 1. Paimon.moe local data JSON (`wish-counter-character-event`, `wish-counter-chronicled`, etc.)
   const paimonPoolMap: Record<string, string> = {
     'wish-counter-character-event': '301',
