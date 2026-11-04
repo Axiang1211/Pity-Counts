@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { matchBannerArt, parseWishHistory } from './banner-art.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'metadata');
@@ -235,6 +236,33 @@ async function attachArt(game, items) {
   }
 }
 
+// --- Banner names & images (Genshin) ---------------------------------------------------------
+// The Fandom "Wish/History" page lists every banner with its key art ("{Name} {YYYY-MM-DD}.png"),
+// featured items and exact UTC+8 start / end. Each schedule entry is matched by start date and
+// featured 5★, so the two concurrent character banners (301 / 400) get their own art and name.
+const BANNER_PAGES = { hk4e: 'Wish/History' };
+async function attachBannerArt(game, banners, items) {
+  const previous = new Map(((await readPrevious(game))?.banners ?? []).map((b) => [`${b.g}|${b.s}|${b.up5.join(',')}`, b]));
+  for (const b of banners) {
+    const old = previous.get(`${b.g}|${b.s}|${b.up5.join(',')}`);
+    if (old?.n) b.n = old.n;
+    if (old?.img) b.img = old.img;
+  }
+  if (process.env.SKIP_ICONS || !BANNER_PAGES[game]) return;
+  try {
+    const url = new URL(`https://${WIKI[game]}.fandom.com/api.php`);
+    url.search = new URLSearchParams({ action: 'parse', page: BANNER_PAGES[game], prop: 'text', format: 'json' }).toString();
+    const res = await fetch(url, { headers: { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const html = (await res.json()).parse?.text?.['*'] ?? '';
+    const rows = parseWishHistory(html);
+    const n = matchBannerArt(banners, items, rows);
+    console.log(`  banner art: ${rows.length} wiki banners, ${n} schedule entries matched`);
+  } catch (err) {
+    console.warn(`  banner art: ${err.message} (keeping previous)`);
+  }
+}
+
 const stable = (value) => JSON.stringify(value);
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
@@ -249,6 +277,7 @@ for (const business of source) {
   const { game, items, banners } = convert(business);
   await attachIcons(game, items);
   await attachArt(game, items);
+  await attachBannerArt(game, banners, items);
   const withIcon = Object.values(items).filter((x) => x.i).length;
   // `updatedAt` is excluded from the hash so unchanged data keeps the same cache key.
   const body = { schema: 1, game, items, banners };
