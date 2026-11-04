@@ -38,6 +38,15 @@ export interface MetaBanner {
   up4: string[];
   /** Game version label, e.g. "6.7". */
   v?: string;
+  /** Official (English) banner title, e.g. "Chanson of Many Waters" (Fandom wiki). */
+  n?: string;
+  /** Banner key art (Fandom wiki, 640 px). Must be loaded without a Referer header. */
+  img?: string;
+}
+
+/** Banner art URL, only from the wiki image host the CSP allows. */
+export function bannerImage(b: Pick<MetaBanner, 'img'>): string | undefined {
+  return b.img && b.img.startsWith(WIKIA) ? b.img : undefined;
 }
 
 export interface GameMetadata {
@@ -198,7 +207,16 @@ export class MetadataIndex {
   }
 
   /** Display attribution only; never change the shared-pity rate-up calculation. */
-  bannerInfo(record: GachaRecord, timezone: number): { banners: MetaBanner[]; approximate: boolean; concurrent: boolean } {
+  /**
+   * @param opts.trustType the record's 301/400 split is reliable. API pulls always are; a
+   *   spreadsheet is when it tags Wish 2 (paimon.moe's "Part" column) — callers pass true when
+   *   the account holds any 400 pull.
+   */
+  bannerInfo(
+    record: GachaRecord,
+    timezone: number,
+    opts: { trustType?: boolean } = {},
+  ): { banners: MetaBanner[]; approximate: boolean; concurrent: boolean } {
     const at = recordEpoch(record.time, timezone);
     const all = this.candidateBanners(record);
     const near = all.filter(b => at >= b.start - BANNER_EDGE_TOLERANCE_MS && at <= b.end + BANNER_EDGE_TOLERANCE_MS);
@@ -206,7 +224,8 @@ export class MetadataIndex {
     // A featured 5★ is stronger evidence than the nominal UTC+8 boundary.
     const featured = record.rank === 5 ? near.filter(b => b.up5.includes(id)) : [];
     let candidates = featured.length ? featured : near;
-    if (!featured.length && record.source !== 'excel' && this.game === 'hk4e') {
+    const trustType = opts.trustType ?? record.source !== 'excel';
+    if (!featured.length && trustType && this.game === 'hk4e') {
       candidates = candidates.filter(b => b.g === record.gachaType);
     }
     // Outside Asia the schedule may be shifted. Keep neighbouring possibilities for losses.

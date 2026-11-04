@@ -2843,8 +2843,28 @@ details summary {
 .tally-pull:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .tally-detail { margin: 10px 0 16px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
 .tally-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
-.banner-info { display: grid; gap: 5px; font-size: .85rem; margin-top: 8px; overflow-wrap: anywhere; }
-.banner-period { display: block; margin-top: 3px; }
+.banner-info { display: grid; gap: 6px; font-size: .85rem; margin-top: 8px; overflow-wrap: anywhere; text-align: left; }
+.banner-period { display: block; margin-top: 2px; }
+.banner-list { display: grid; gap: 8px; }
+.banner-info.is-concurrent .banner-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.banner-card { margin: 0; display: grid; gap: 4px; min-width: 0; }
+.banner-card figcaption { display: grid; gap: 1px; min-width: 0; }
+.banner-title { font-size: .72rem; font-weight: 700; color: var(--muted); letter-spacing: .01em; }
+/* Banner key art: 16:9 thumbnails that grow a little on hover so the art is readable. */
+.banner-art {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+  transition: transform 220ms var(--ease-spring, ease);
+}
+.banner-art:hover { transform: scale(1.04); }
+.cell-banner { min-width: 180px; }
+.pool-tally .banner-art { max-width: 360px; }
 .history-table .cell-banner { min-width: 220px; white-space: normal; }
 @media (max-width: 700px) {
   .tally-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2852,4 +2872,15 @@ details summary {
   .five-chips { --pull-columns: 35px minmax(0, 1fr) minmax(24px, .65fr) 3ch max-content; column-gap: 5px; }
   .five-chip { column-gap: 5px; }
   .five-inline-bar { min-width: 24px; }
+}
+
+/* In the pull table the banner is a compact thumbnail beside its text; hover enlarges it. */
+.history-table .banner-card { grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 10px; }
+.history-table .banner-art { max-width: 112px; border-radius: 8px; transform-origin: left center; }
+.history-table .banner-art:hover { transform: scale(2.2); position: relative; z-index: 5; box-shadow: var(--shadow-float); }
+.history-table .banner-info.is-concurrent .banner-list { grid-template-columns: minmax(0, 1fr); }
+.history-table .cell-banner { min-width: 280px; }
+@media (max-width: 760px) {
+  .history-table .banner-card { grid-template-columns: 84px minmax(0, 1fr); }
+  .history-table .banner-art { max-width: 84px; }
 }
