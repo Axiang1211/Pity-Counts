@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matchBannerArt, parseWishHistory } from './banner-art.mjs';
+import { matchBannerArt, parseBannerList, parseBannerPage } from './banner-art.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'metadata');
@@ -236,28 +236,51 @@ async function attachArt(game, items) {
   }
 }
 
-// --- Banner names & images (Genshin) ---------------------------------------------------------
-// The Fandom "Wish/History" page lists every banner with its key art ("{Name} {YYYY-MM-DD}.png"),
-// featured items and exact UTC+8 start / end. Each schedule entry is matched by start date and
-// featured 5★, so the two concurrent character banners (301 / 400) get their own art and name.
-const BANNER_PAGES = { hk4e: 'Wish/History' };
+// --- Banner names & images (Genshin, Star Rail) ------------------------------------------------
+// Banner list page → page titles and key art; banner pages → exact period and featured 5★.
+// See scripts/banner-art.mjs. The ZZZ wiki has no banner list page.
+const BANNER_LIST_PAGE = { hk4e: 'Wish/List', hkrpg: 'Warp/List' };
+const WIKI_UA = { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' };
+
+async function wikiApi(game, params) {
+  const url = new URL(`https://${WIKI[game]}.fandom.com/api.php`);
+  url.search = new URLSearchParams({ format: 'json', formatversion: '2', ...params }).toString();
+  const res = await fetch(url, { headers: WIKI_UA });
+  if (!res.ok) throw new Error(`${WIKI[game]}: HTTP ${res.status}`);
+  return res.json();
+}
+
 async function attachBannerArt(game, banners, items) {
-  const previous = new Map(((await readPrevious(game))?.banners ?? []).map((b) => [`${b.g}|${b.s}|${b.up5.join(',')}`, b]));
+  const key = (b) => `${b.g}|${b.s}|${b.up5.join(',')}`;
+  const previous = new Map(((await readPrevious(game))?.banners ?? []).map((b) => [key(b), b]));
   for (const b of banners) {
-    const old = previous.get(`${b.g}|${b.s}|${b.up5.join(',')}`);
-    if (old?.n) b.n = old.n;
-    if (old?.img) b.img = old.img;
+    const old = previous.get(key(b));
+    for (const f of ['n', 'img', 'parts']) if (old?.[f]) b[f] = old[f];
   }
-  if (process.env.SKIP_ICONS || !BANNER_PAGES[game]) return;
+  if (process.env.SKIP_ICONS || !BANNER_LIST_PAGE[game]) return;
   try {
-    const url = new URL(`https://${WIKI[game]}.fandom.com/api.php`);
-    url.search = new URLSearchParams({ action: 'parse', page: BANNER_PAGES[game], prop: 'text', format: 'json' }).toString();
-    const res = await fetch(url, { headers: { 'user-agent': 'pity-counts-metadata/1.0 (+https://www.pitycounts.app.dreamsworld.top)' } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const html = (await res.json()).parse?.text?.['*'] ?? '';
-    const rows = parseWishHistory(html);
+    const list = await wikiApi(game, { action: 'parse', page: BANNER_LIST_PAGE[game], prop: 'text' });
+    if (list.error) throw new Error(list.error.info);
+    const entries = parseBannerList(list.parse.text);
+    const rows = [];
+    for (let i = 0; i < entries.length; i += 50) {
+      const batch = entries.slice(i, i + 50);
+      const body = await wikiApi(game, {
+        action: 'query',
+        prop: 'revisions',
+        rvprop: 'content',
+        rvslots: 'main',
+        redirects: '1',
+        titles: batch.map((e) => e.title).join('|'),
+      });
+      const byTitle = new Map((body.query?.pages ?? []).map((pg) => [pg.title, pg.revisions?.[0]?.slots?.main?.content ?? '']));
+      for (const e of batch) {
+        const text = byTitle.get(e.title);
+        if (text) rows.push({ ...e, ...parseBannerPage(text) });
+      }
+    }
     const n = matchBannerArt(banners, items, rows);
-    console.log(`  banner art: ${rows.length} wiki banners, ${n} schedule entries matched`);
+    console.log(`  banner art: ${entries.length} wiki banners, ${rows.length} pages read, ${n} schedule entries matched`);
   } catch (err) {
     console.warn(`  banner art: ${err.message} (keeping previous)`);
   }
