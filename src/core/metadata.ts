@@ -42,6 +42,35 @@ export interface MetaBanner {
   n?: string;
   /** Banner key art (Fandom wiki, 640 px). Must be loaded without a Referer header. */
   img?: string;
+  /**
+   * Star Rail's schedule lists concurrent event banners as one entry: one item per wiki banner,
+   * with the featured 5★ it runs. `bannerInfo` splits the entry along these.
+   */
+  parts?: MetaBannerPart[];
+}
+
+export interface MetaBannerPart {
+  n: string;
+  img?: string;
+  up5: string[];
+}
+
+/** Split a combined schedule entry into its wiki banners, keeping only `id`'s banner if it is featured. */
+function splitParts(b: MetaBanner, id: string | undefined): MetaBanner[] {
+  const { parts, n: _n, img: _img, ...rest } = b;
+  if (!parts?.length) return [b];
+  const part = (p: Partial<MetaBannerPart> & { up5: string[] }): MetaBanner => ({
+    ...rest,
+    ...(p.n ? { n: p.n } : {}),
+    ...(p.img ? { img: p.img } : {}),
+    up5: p.up5,
+  });
+  const own = id ? parts.find((p) => p.up5.includes(id)) : undefined;
+  if (own) return [part(own)];
+  if (id && b.up5.includes(id)) return [part({ up5: [id] })];
+  const covered = new Set(parts.flatMap((p) => p.up5));
+  const uncovered = b.up5.filter((x) => !covered.has(x));
+  return [...parts.map(part), ...(uncovered.length ? [part({ up5: uncovered })] : [])];
 }
 
 /** Banner art URL, only from the wiki image host the CSP allows. */
@@ -231,11 +260,12 @@ export class MetadataIndex {
     // Outside Asia the schedule may be shifted. Keep neighbouring possibilities for losses.
     const exact = candidates.filter(b => at >= b.start && at <= b.end);
     if (timezone === 8 && exact.length) candidates = exact;
-    const banners = candidates.map(({ start: _s, end: _e, ...b }) => b);
+    const won = featured.length ? id : undefined;
+    const banners = candidates.flatMap(({ start: _s, end: _e, ...b }) => splitParts(b, won));
     const approximate = candidates.some(b => at < b.start || at > b.end);
     // HSR / ZZZ metadata combines simultaneous event banners in a single up5 list.
-    const combined = this.game !== 'hk4e' && candidates.some(b => b.up5.length > 1);
-    return { banners, approximate, concurrent: candidates.length > 1 || (combined && !featured.length) };
+    const combined = this.game !== 'hk4e' && banners.some(b => b.up5.length > 1 && !b.n);
+    return { banners, approximate, concurrent: banners.length > 1 || (combined && !featured.length) };
   }
 
   private candidateBanners(record: GachaRecord): ParsedBanner[] {
