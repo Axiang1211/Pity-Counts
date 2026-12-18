@@ -18,7 +18,14 @@
   // Dreamsworld 農場: one API key serves every player and the farm allows 120 calls/minute
   // per key, so all upstream calls share this limiter (kept below the cap; counted per
   // Cloudflare location). No dashboard setup needed.
-  "ratelimits": [{ "name": "FARM_API_LIMITER", "namespace_id": "2611", "simple": { "limit": 100, "period": 60 } }]
+  "ratelimits": [{ "name": "FARM_API_LIMITER", "namespace_id": "2611", "simple": { "limit": 100, "period": 60 } }],
+
+  // Preview builds (non-production branches run `npx wrangler preview`) need their own
+  // bindings. The rate limiter gets a separate namespace so preview traffic never counts
+  // against production's farm API quota.
+  "previews": {
+    "ratelimits": [{ "name": "FARM_API_LIMITER", "namespace_id": "2612", "simple": { "limit": 100, "period": 60 } }]
+  }
 
   // Optional — anonymous statistics. Create a D1 database named "pity-counts-stats" in the
   // dashboard, then add (the table is created automatically on first use):
