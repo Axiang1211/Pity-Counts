@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-08T14:27:10.719Z",
+  "updatedAt": "2026-12-18T06:46:02.865Z",
   "games": {
     "hk4e": {
       "file": "hk4e.json",
-      "hash": "d8d8cbe08b6a",
-      "updatedAt": "2026-12-08T14:27:10.719Z"
+      "hash": "9e99f060d2e4",
+      "updatedAt": "2026-12-18T06:46:02.865Z"
     },
     "hkrpg": {
       "file": "hkrpg.json",

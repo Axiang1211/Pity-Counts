@@ -8,3 +8,6 @@ interface ImportMetaEnv {
   readonly VITE_PROMO_URL?: string;
   readonly VITE_METADATA_BASE?: string;
 }
+
+/** Build id baked in by vite.config.ts ('dev' outside production builds). */
+declare const __APP_VERSION__: string;

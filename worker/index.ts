@@ -76,11 +76,24 @@ function route(request: Request): { handler: Handler; params?: Record<string, st
   return error(404, 'not-found');
 }
 
+/**
+ * Pages must never be served from a stale cache: the HTML names the hashed bundles of one build,
+ * and /version.json tells an open page whether a newer build is live (src/core/version-check.ts).
+ */
+export function freshness(pathname: string, res: Response): Response {
+  const type = res.headers.get('content-type') ?? '';
+  const policy = pathname === '/version.json' ? 'no-store' : type.startsWith('text/html') ? 'no-cache' : undefined;
+  if (!policy) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', policy);
+  return out;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const dispatch = async (): Promise<Response> => {
       const match = route(request);
-      if (!match) return env.ASSETS.fetch(request);
+      if (!match) return freshness(new URL(request.url).pathname, await env.ASSETS.fetch(request));
       if (match instanceof Response) return match;
       return match.handler(context(request, env, ctx, () => env.ASSETS.fetch(request), match.params));
     };
