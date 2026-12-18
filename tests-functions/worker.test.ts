@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../functions/_lib/env';
-import worker from '../worker/index';
+import worker, { freshness } from '../worker/index';
 
 const assets = {
   fetch: async (input: Request | URL | string) => {
@@ -31,5 +31,14 @@ describe('worker entry', () => {
     expect(await (await call(`${www}/api/google/status`)).json()).toEqual({ enabled: false, connected: false });
     expect((await call(`${www}/api/google/token`)).status).toBe(405);
     expect((await call(`${www}/api/google/login`)).status).toBe(503);
+  });
+
+  it('keeps pages and version.json out of caches, and leaves other assets alone', () => {
+    const html = new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+    expect(freshness('/import', html).headers.get('cache-control')).toBe('no-cache');
+    const version = new Response('{"version":"x"}', { headers: { 'content-type': 'application/json' } });
+    expect(freshness('/version.json', version).headers.get('cache-control')).toBe('no-store');
+    const icon = new Response('x', { headers: { 'content-type': 'image/x-icon', 'cache-control': 'public, max-age=86400' } });
+    expect(freshness('/favicon.ico', icon).headers.get('cache-control')).toBe('public, max-age=86400');
   });
 });

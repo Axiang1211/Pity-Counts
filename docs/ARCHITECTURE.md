@@ -45,6 +45,12 @@ pitycounts.app.dreamsworld.top ──301──▶ www.pitycounts.app.dreamsworld
 
 若想把元數據放在其他 CDN / R2，設定 `VITE_METADATA_BASE` 即可。
 
+上游還沒收錄的新版本（新角色、新武器、新卡池），寫進 `scripts/metadata-extra.json`：建置時只補上游缺少的物品 ID 和「同類型、同一天開始」的卡池，上游一收錄就以上游為準，該條目之後可以刪掉。名稱、圖示和卡池圖仍由建置從 Fandom wiki 補上。
+
+## 網站更新後自動刷新
+
+每次 `vite build` 產生一個建置編號，同時寫進程式（`__APP_VERSION__`）和 `dist/version.json`。Worker 對頁面回 `Cache-Control: no-cache`、對 `version.json` 回 `no-store`。前端（`src/core/version-check.ts`）在開啟頁面時、分頁隱藏 10 分鐘以上再回來時、以及從上一頁快取還原時讀取 `version.json`，編號不同就重新整理一次；同一分頁對同一版本只重新整理一次，避免快取卡住時無限重整。舊版延遲載入的程式檔已被新部署刪掉時（`vite:preloadError`）也會重新整理一次。
+
 ## 判定 UP／歪 的方式
 
 依 `gacha_type` 找出該時間點的卡池（元數據時間為 UTC+8；紀錄時間依帳號時區換算）。國際服下半卡池以伺服器當地時間 18:00 開放，因此在卡池交界 12 小時內也比對相鄰卡池。找不到排程（元數據尚未更新）時顯示「未知」，保底狀態也會標為未知，而不是猜測。

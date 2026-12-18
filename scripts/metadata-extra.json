@@ -1,0 +1,16 @@
+{
+  "$comment": "Items and banners that upstream HoYo.Gacha has not published yet. scripts/build-metadata.mjs adds them only while upstream lacks them (same id / same banner type and start day), so entries can stay until upstream catches up and are then safe to delete. Names, art and icons are still filled from the wiki by the build.",
+  "hk4e": {
+    "items": {
+      "10000147": { "r": 5, "t": "character", "n": { "zh-tw": "達妮卡", "zh-cn": "达妮卡", "en": "Danica" } },
+      "10000149": { "r": 5, "t": "character", "n": { "zh-tw": "安娜絲塔夏", "zh-cn": "安娜丝塔夏", "en": "Anastasya" } },
+      "12517": { "r": 5, "t": "weapon", "n": { "zh-tw": "春潮", "zh-cn": "春潮", "en": "Torrents of Spring" } },
+      "15517": { "r": 5, "t": "weapon", "n": { "zh-tw": "銀晝", "zh-cn": "银昼", "en": "Silverdawn" } }
+    },
+    "banners": [
+      { "g": "301", "s": "2026-12-16T06:00:00+08:00", "e": "2027-01-05T17:59:59+08:00", "up5": ["10000149"], "up4": ["10000148", "10000074", "10000043"], "v": "7.3" },
+      { "g": "400", "s": "2026-12-16T06:00:00+08:00", "e": "2027-01-05T17:59:59+08:00", "up5": ["10000147"], "up4": ["10000148", "10000074", "10000043"], "v": "7.3" },
+      { "g": "302", "s": "2026-12-16T06:00:00+08:00", "e": "2027-01-05T17:59:59+08:00", "up5": ["15517", "12517"], "up4": ["11405", "13407", "14403", "12405", "15437"], "v": "7.3" }
+    ]
+  }
+}

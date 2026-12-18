@@ -20,6 +20,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchBannerArt, parseBannerList, parseBannerPage } from './banner-art.mjs';
+import { mergeExtra } from './metadata-extra.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'metadata');
@@ -293,11 +294,15 @@ const source = await loadSource();
 if (!Array.isArray(source)) throw new Error('Unexpected metadata shape (expected an array)');
 await mkdir(OUT, { recursive: true });
 
+const extra = JSON.parse(await readFile(join(ROOT, 'scripts', 'metadata-extra.json'), 'utf8'));
+
 const updatedAt = new Date().toISOString();
 const manifest = { schema: 1, updatedAt, games: {} };
 for (const business of source) {
   if (!(business.Id in BUSINESS)) continue;
   const { game, items, banners } = convert(business);
+  const added = mergeExtra(items, banners, extra[game]);
+  if (added.items || added.banners) console.log(`  ${game}: ${added.items} items and ${added.banners} banners from metadata-extra.json (not upstream yet)`);
   await attachIcons(game, items);
   await attachArt(game, items);
   await attachBannerArt(game, banners, items);
