@@ -9,7 +9,7 @@ import { compareId } from '../core/pity';
 import { fetchGlobalStats, type GlobalStats } from '../core/stats';
 import { deleteFarmPlayer, listFarmPlayers, mergeFarmPlayer, saveFarmPlayer, type FarmPlayer } from '../core/farmStorage';
 import * as storage from '../core/storage';
-import { accountKey, GAME_IDS, type Account, type GameId } from '../core/types';
+import { accountKey, GAME_IDS, type Account, type GachaRecord, type GameId } from '../core/types';
 import { mergeRecords, type ImportedAccount } from '../core/uigf';
 import { formatDate, t } from '../i18n';
 
@@ -33,6 +33,23 @@ export interface AppState {
   /** Whether the backend has anonymous statistics enabled (D1 bound). Unknown until first check. */
   statsAvailable?: boolean;
   toasts: Toast[];
+  /** An import waiting for the user to review its new records and confirm. */
+  pendingImport?: PendingImport;
+}
+
+/** One account's part of an import preview. */
+export interface ImportPreviewAccount {
+  game: GameId;
+  uid: string;
+  /** No account with this UID existed before. */
+  isNew: boolean;
+  /** Records this import adds (not already stored), oldest first. */
+  records: GachaRecord[];
+}
+
+export interface PendingImport {
+  id: number;
+  accounts: ImportPreviewAccount[];
 }
 
 const PREFS_KEY = 'pc.prefs';
@@ -105,6 +122,40 @@ export function toast(kind: Toast['kind'], text: string, ttl = 5000): void {
   const item = { id: ++toastSeq, kind, text };
   set({ toasts: [...state.toasts, item] });
   setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== item.id) }), ttl);
+}
+
+// --- Import confirmation ---------------------------------------------------------------------
+
+let importSeq = 0;
+const importResolvers = new Map<number, (ok: boolean) => void>();
+
+/**
+ * Show the import preview and wait for the user. Resolves true at once when nothing is new
+ * (there is nothing to review), false when the user cancels.
+ */
+export function confirmImport(accounts: ImportPreviewAccount[]): Promise<boolean> {
+  const withRecords = accounts.filter((a) => a.records.length);
+  if (!withRecords.length) return Promise.resolve(true);
+  // A newer request replaces one still open; the older one counts as cancelled.
+  if (state.pendingImport) resolveImport(state.pendingImport.id, false);
+  const id = ++importSeq;
+  return new Promise((resolve) => {
+    importResolvers.set(id, resolve);
+    set({ pendingImport: { id, accounts: withRecords } });
+  });
+}
+
+export function resolveImport(id: number, ok: boolean): void {
+  const resolve = importResolvers.get(id);
+  importResolvers.delete(id);
+  if (state.pendingImport?.id === id) set({ pendingImport: undefined });
+  resolve?.(ok);
+}
+
+/** Records in `merged` that `existing` did not hold. */
+function newRecords(existing: GachaRecord[], merged: GachaRecord[]): GachaRecord[] {
+  const ids = new Set(existing.map((r) => r.id));
+  return merged.filter((r) => !ids.has(r.id));
 }
 
 // --- Lifecycle -------------------------------------------------------------------------------
@@ -199,13 +250,15 @@ export async function applyFetchResult(
   url: string,
   result: FetchResult,
   lang: string,
-): Promise<{ account: Account; added: number } | undefined> {
+): Promise<{ account: Account; added: number; cancelled?: boolean } | undefined> {
   if (!result.uid) return undefined;
   const key = accountKey(parsed.game, result.uid);
   const existing = state.accounts.find((a) => a.key === key);
   const tz = result.timezone ?? existing?.timezone ?? guessTimezone(parsed.game, result.uid);
   const base = existing ?? blankAccount(parsed.game, result.uid, tz, lang);
   const { records, added } = mergeRecords(base.records, result.records);
+  const preview = { game: parsed.game, uid: result.uid, isNew: !existing, records: newRecords(base.records, records) };
+  if (!(await confirmImport([preview]))) return { account: base, added: 0, cancelled: true };
   const now = Date.now();
   const account: Account = {
     ...base,
@@ -222,16 +275,29 @@ export async function applyFetchResult(
   return { account, added };
 }
 
-export async function applyImport(imported: ImportedAccount[]): Promise<{ accounts: number; added: number }> {
+export async function applyImport(imported: ImportedAccount[]): Promise<{ accounts: number; added: number; cancelled?: boolean }> {
   let added = 0;
-  const now = Date.now();
+  // Merge in memory first (one file can hold the same UID twice), then save only once confirmed.
+  const pending = new Map<string, { base: Account; isNew: boolean; records: GachaRecord[] }>();
   for (const imp of imported) {
     const key = accountKey(imp.game, imp.uid);
+    const prev = pending.get(key);
     const existing = state.accounts.find((a) => a.key === key);
-    const base = existing ?? blankAccount(imp.game, imp.uid, imp.timezone, imp.lang);
-    const merged = mergeRecords(base.records, imp.records);
-    added += merged.added;
-    await save({ ...base, records: merged.records, updatedAt: now, lastImportedAt: now });
+    const base = prev?.base ?? existing ?? blankAccount(imp.game, imp.uid, imp.timezone, imp.lang);
+    const merged = mergeRecords(prev?.records ?? base.records, imp.records);
+    pending.set(key, { base, isNew: !existing, records: merged.records });
+  }
+  const previews = [...pending.values()].map(({ base, isNew, records }) => ({
+    game: base.game,
+    uid: base.uid,
+    isNew,
+    records: newRecords(base.records, records),
+  }));
+  if (!(await confirmImport(previews))) return { accounts: 0, added: 0, cancelled: true };
+  const now = Date.now();
+  for (const { base, records } of pending.values()) {
+    added += Math.max(0, records.length - base.records.length);
+    await save({ ...base, records, updatedAt: now, lastImportedAt: now });
   }
   const first = imported[0];
   if (first) {

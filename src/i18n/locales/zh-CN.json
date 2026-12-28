@@ -573,5 +573,15 @@
   "share.el.statAvg": "平均出金",
   "share.el.statWin": "小保底不歪率",
   "share.el.pools": "卡池保底进度",
-  "share.el.recent": "近期五星"
+  "share.el.recent": "近期五星",
+  "import.cancelled": "已取消导入，没有保存任何记录",
+  "imp.preview.title": "确认导入",
+  "imp.preview.body": "本次将新增 {n} 条记录。请确认各卡池的内容，点击「确认导入」后才会保存。",
+  "imp.preview.count": "新增 {n} 条",
+  "imp.preview.newAccount": "新账号",
+  "imp.preview.showAll": "查看全部 {n} 条新记录",
+  "imp.preview.pool": "卡池",
+  "imp.preview.truncated": "只列出最新 {n} 条，其余也会一并导入。",
+  "imp.preview.confirm": "确认导入 {n} 条",
+  "imp.preview.unknownPool": "其他卡池（{type}）"
 }

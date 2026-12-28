@@ -7,7 +7,7 @@ import { connectWithGoogle, downloadBackup, DRIVE_CHANGED, isConnected, NotConne
 import type { ExcelParsed } from '../core/excel';
 import { SERVERS, serverById, serverFromUid } from '../core/servers';
 import { GAME_IDS, type GameId } from '../core/types';
-import { parseInterchange, UigfError } from '../core/uigf';
+import { type ImportedAccount, parseInterchange, UigfError } from '../core/uigf';
 import { t, useLocale } from '../i18n';
 import { applyFullBackup, applyImport, autoBackupAfterImport, currentAccount, ensureMeta, getState, setGame, toast, useStore } from '../state/store';
 import { useRefetch } from './useRefetch';
@@ -504,24 +504,21 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
     setBusy(true);
     try {
       const metas = Object.fromEntries(await Promise.all(GAME_IDS.map(async (g) => [g, await ensureMeta(g)] as const)));
-      let accounts = 0;
-      let added = 0;
+      // Every file is read first, so one preview covers the whole drop.
+      const imported: ImportedAccount[] = [];
+      const askUid = (parsed: ExcelParsed) => {
+        // paimon.moe / starrailstation files carry no UID: ask, then finish in confirmExcel().
+        setPending(parsed);
+        const acc = currentAccount(getState(), parsed.game);
+        setUid(acc?.uid ?? '');
+        setPendingServer(parsed.game === game ? serverId : serverById(parsed.game, undefined).id);
+      };
       for (const file of Array.from(files)) {
         if (/\.(xlsx|csv)$/i.test(file.name)) {
           const excel = await import('../core/excel');
           const parsed = excel.parseExcel(new Uint8Array(await file.arrayBuffer()));
-          if (!parsed.uid) {
-            // paimon.moe / starrailstation files carry no UID: ask, then finish in confirmExcel().
-            setPending(parsed);
-            const acc = currentAccount(getState(), parsed.game);
-            setUid(acc?.uid ?? '');
-            setPendingServer(parsed.game === game ? serverId : serverById(parsed.game, undefined).id);
-            return;
-          }
-          const imported = excel.excelToAccount(parsed, parsed.uid, parsed.timezone ?? 8, metas[parsed.game]);
-          const r = await applyImport([imported]);
-          accounts += r.accounts;
-          added += r.added;
+          if (!parsed.uid) return askUid(parsed);
+          imported.push(excel.excelToAccount(parsed, parsed.uid, parsed.timezone ?? 8, metas[parsed.game]));
           continue;
         }
         // Check if it's a capture file (.har / .txt / .log / data_2) containing an authkey URL
@@ -529,41 +526,23 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
         if (!/\.json$/i.test(file.name) || text.includes('authkey=')) {
           const extracted = extractGachaUrl(text);
           if (extracted && looksLikeGachaUrl(extracted)) {
-            if (await fetcher.runUrl(extracted)) {
-              navigate('dashboard');
-              return;
-            }
+            if (await fetcher.runUrl(extracted)) navigate('dashboard');
+            return;
           }
         }
         // Check if it's a Paimon.moe JSON backup (paimon-moe-local-data.json) or Star Rail Station JSON backup
         const excel = await import('../core/excel');
         const trackerParsed = excel.parseTrackerJson(text, metas);
         if (trackerParsed) {
-          if (!trackerParsed.uid) {
-            setPending(trackerParsed);
-            const acc = currentAccount(getState(), trackerParsed.game);
-            setUid(acc?.uid ?? '');
-            setPendingServer(trackerParsed.game === game ? serverId : serverById(trackerParsed.game, undefined).id);
-            return;
-          }
-          const imported = excel.excelToAccount(
-            trackerParsed,
-            trackerParsed.uid,
-            trackerParsed.timezone ?? 8,
-            metas[trackerParsed.game],
-          );
-          const r = await applyImport([imported]);
-          accounts += r.accounts;
-          added += r.added;
+          if (!trackerParsed.uid) return askUid(trackerParsed);
+          imported.push(excel.excelToAccount(trackerParsed, trackerParsed.uid, trackerParsed.timezone ?? 8, metas[trackerParsed.game]));
           continue;
         }
-
-        const parsed = parseInterchange(text, metas);
-        const r = await applyImport(parsed.accounts);
-        accounts += r.accounts;
-        added += r.added;
+        imported.push(...parseInterchange(text, metas).accounts);
       }
-      await finish(accounts, added);
+      const r = await applyImport(imported);
+      if (r.cancelled) toast('info', t('import.cancelled'));
+      else await finish(r.accounts, r.added);
     } catch (err) {
       const e = err as { name?: string; code?: string };
       const key = e.name === 'ExcelError' ? `excel.error.${e.code}` : err instanceof UigfError ? `uigf.error.${err.code}` : 'uigf.error.invalid';
@@ -584,7 +563,8 @@ function FileImport({ game, serverId }: { game: GameId; serverId: string }) {
       const imported = excel.excelToAccount(pending, uid, tz, await ensureMeta(pending.game));
       const r = await applyImport([imported]);
       setPending(undefined);
-      await finish(r.accounts, r.added);
+      if (r.cancelled) toast('info', t('import.cancelled'));
+      else await finish(r.accounts, r.added);
     } finally {
       setBusy(false);
     }

@@ -38,6 +38,10 @@ export function useRefetch() {
         toast('info', t('import.noRecords'));
         return false;
       }
+      if (applied.cancelled) {
+        toast('info', t('import.cancelled'));
+        return false;
+      }
       toast('success', t('import.fetched', { n: applied.added, uid: applied.account.uid }));
       await autoBackupAfterImport();
       if (config.statsEnabled && getState().statsAvailable && getState().statsOptIn) {
