@@ -573,5 +573,15 @@
   "share.el.statAvg": "Avg. pity",
   "share.el.statWin": "50/50 win rate",
   "share.el.pools": "Banner pity bars",
-  "share.el.recent": "Recent 5★"
+  "share.el.recent": "Recent 5★",
+  "import.cancelled": "Import cancelled; nothing was saved",
+  "imp.preview.title": "Confirm import",
+  "imp.preview.body": "This import adds {n} records. Review them by banner; nothing is saved until you confirm.",
+  "imp.preview.count": "{n} new",
+  "imp.preview.newAccount": "New account",
+  "imp.preview.showAll": "Show all {n} new records",
+  "imp.preview.pool": "Banner",
+  "imp.preview.truncated": "Only the newest {n} are listed; the rest are imported too.",
+  "imp.preview.confirm": "Import {n} records",
+  "imp.preview.unknownPool": "Other banner ({type})"
 }

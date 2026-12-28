@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import { ImportPreview } from './components/ImportPreview';
 import { useRoute } from './components/router';
 import { Toasts } from './components/Toasts';
 import { t, useLocale } from './i18n';
@@ -48,6 +49,7 @@ export function App() {
         {route === 'farm' && <FarmPage />}
       </main>
       <Footer route={route} />
+      <ImportPreview />
       <Toasts />
     </>
   );
