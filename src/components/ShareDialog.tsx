@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { config } from '../config';
 import { findHighlights } from '../core/highlights';
 import type { MetadataIndex, RosterEntry } from '../core/metadata';
@@ -300,6 +300,8 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tiltRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const setPrefs = (patch: Partial<Prefs>) =>
@@ -331,6 +333,30 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
   const [icons, setIcons] = useState<Record<string, HTMLImageElement>>({});
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+
+  useLayoutEffect(() => {
+    if (menu) menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [menu]);
+
+  const dismissOutsideMenu = (e: Event) => {
+    if (!menu || !(e.target instanceof Node)) return;
+    if (!actionRef.current?.contains(e.target) && !menuRef.current?.contains(e.target)) setMenu(false);
+  };
+
+  const navigateMenu = (e: KeyboardEvent) => {
+    const items = menuRef.current?.querySelectorAll('button');
+    if (!items?.length) return;
+    const index = Array.from(items).findIndex((item) => item === document.activeElement);
+    const next = {
+      ArrowDown: (index + 1) % items.length,
+      ArrowUp: (index + items.length - 1) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    items[next]?.focus({ preventScroll: true });
+  };
 
   const artImage = prefs.art === 'upload' ? upload?.img : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
   const artKey = `${account.game}:${artId}`;
@@ -511,7 +537,19 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
   const gameSwatch = `linear-gradient(135deg, ${cssVar('--share-from') || '#101626'}, ${cssVar('--share-to') || '#26304a'})`;
 
   return (
-    <dialog ref={dialogRef} class="dialog share-dialog" onClose={onClose}>
+    <dialog
+      ref={dialogRef}
+      class="dialog share-dialog"
+      onClose={onClose}
+      onPointerDown={dismissOutsideMenu}
+      onFocusIn={dismissOutsideMenu}
+      onCancel={(e) => {
+        if (!menu) return;
+        e.preventDefault();
+        setMenu(false);
+        actionRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <div class="share-dialog-header">
         <h2>{t('share.title')}</h2>
         <button type="button" class="icon-button" aria-label={t('common.close')} onClick={() => dialogRef.current?.close()}>
@@ -667,27 +705,41 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
       </div>
 
       <div class="dialog-actions">
-        <div class="split-button">
-          <button type="button" class="button button-primary split-main" onClick={() => void share()} disabled={busy}>
-            {t('share.action')}
-          </button>
+        <div class="share-actions">
           <button
+            ref={actionRef}
             type="button"
-            class="button button-primary split-toggle"
+            class="button button-primary"
             aria-haspopup="menu"
             aria-expanded={menu}
-            aria-label={t('share.more')}
+            aria-controls={menu ? 'share-menu' : undefined}
             onClick={() => setMenu(!menu)}
             disabled={busy}
           >
-            ⌄
+            {t('share.action')}
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
           </button>
           {menu && (
-            <div class="split-menu" role="menu">
-              <button type="button" role="menuitem" onClick={() => void download()}>
+            <div ref={menuRef} id="share-menu" class="share-menu" role="menu" aria-label={t('share.more')} onKeyDown={navigateMenu}>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => void share()}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+                  <path d="M12 15V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2" />
+                </svg>
+                {t('share.image')}
+              </button>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => void download()}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />
+                </svg>
                 {t('share.download')}
               </button>
-              <button type="button" role="menuitem" onClick={() => void copy()}>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copy()}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+                  <rect x="8" y="8" width="13" height="13" rx="2" />
+                  <path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
+                </svg>
                 {t('share.copy')}
               </button>
             </div>
