@@ -109,6 +109,17 @@ describe('share card', () => {
     expect(tall.y).toBeCloseTo(H / 4);
   });
 
+  it.each(['character', 'cover'] as const)('moves only the %s background without scaling it', (mode) => {
+    const original = makeMockCanvas();
+    const moved = makeMockCanvas();
+    const art = { image: icon, mode, strength: 0.75 };
+    drawShareCard(original.canvas, { ...base, logo: icon, art });
+    drawShareCard(moved.canvas, { ...base, logo: icon, art: { ...art, offset: { x: -30, y: 60 } } });
+    const [bg, ...foreground] = original.drawnImages;
+    expect(moved.drawnImages).toEqual([{ ...bg, x: bg!.x - 30, y: bg!.y + 60 }, ...foreground]);
+    expect(moved.drawnTexts).toEqual(original.drawnTexts);
+  });
+
   it('shrinks highlight cards and their detail as more are chosen', () => {
     const sizes = [1, 2, 3, 4, 6].map(mvpLayout);
     for (let i = 1; i < sizes.length; i++) {

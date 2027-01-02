@@ -139,6 +139,11 @@ export interface ShareMvp {
   icons: CanvasImageSource[];
 }
 
+export interface ArtOffset {
+  x: number;
+  y: number;
+}
+
 export interface ShareCardData {
   brand: string;
   gameName: string;
@@ -155,7 +160,7 @@ export interface ShareCardData {
   /** Site address — always drawn, not user-editable. */
   watermark: string;
   logo?: CanvasImageSource;
-  art?: { image: CanvasImageSource; mode: 'character' | 'cover'; strength: number };
+  art?: { image: CanvasImageSource; mode: 'character' | 'cover'; strength: number; offset?: ArtOffset };
   theme: ShareTheme;
 }
 
@@ -309,14 +314,15 @@ export function drawShareCard(canvas: HTMLCanvasElement, d: ShareCardData): void
   // 2. Character art (bottom-right → ¾ of the way to the top-left) or a custom picture
   if (d.art) {
     const { w: iw, h: ih } = size(d.art.image);
+    const { x, y } = d.art.offset ?? { x: 0, y: 0 };
     ctx.save();
     ctx.globalAlpha = Math.max(0.1, Math.min(1, d.art.strength));
     if (d.art.mode === 'cover') {
       const s = Math.max(W / iw, H / ih);
-      ctx.drawImage(d.art.image, (W - iw * s) / 2, (H - ih * s) / 2, iw * s, ih * s);
+      ctx.drawImage(d.art.image, (W - iw * s) / 2 + x, (H - ih * s) / 2 + y, iw * s, ih * s);
     } else {
       const r = artRect(iw, ih);
-      ctx.drawImage(d.art.image, r.x, r.y, r.w, r.h);
+      ctx.drawImage(d.art.image, r.x + x, r.y + y, r.w, r.h);
     }
     ctx.restore();
     // Scrim: strongest top-left where the text starts, clear toward the figure.

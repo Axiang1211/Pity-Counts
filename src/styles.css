@@ -2065,6 +2065,24 @@ details summary {
   background: var(--accent);
   color: var(--accent-ink);
 }
+.art-position button {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
+  font-size: 1.2rem;
+}
+.art-position button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.art-position button:active:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.art-position button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
 /* Colour swatches: filter-chip behaviour (七.01) — a ✓ grows in and the chip widens. */
 .swatches {
   display: flex;

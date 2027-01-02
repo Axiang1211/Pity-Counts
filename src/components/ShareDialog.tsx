@@ -9,12 +9,15 @@ import {
   copyImage,
   downloadBlob,
   drawShareCard,
+  H,
   MAX_MVPS,
   maskUid,
   presetTheme,
   shareOrDownload,
   THEME_PRESETS,
   themeFromColor,
+  W,
+  type ArtOffset,
   type ShareCardData,
   type ShareTheme,
 } from '../core/share';
@@ -61,6 +64,14 @@ type UidMode = 'masked' | 'full' | 'hidden';
 type ArtMode = 'none' | 'character' | 'upload';
 type Strength = 'soft' | 'medium' | 'bold';
 const STRENGTH: Record<Strength, number> = { soft: 0.45, medium: 0.75, bold: 1 };
+const ZERO_OFFSET: ArtOffset = { x: 0, y: 0 };
+const ART_STEP = 30; // pixels on the 1080 × 1920 card
+const ART_MOVES = [
+  { direction: 'up', arrow: '↑', dx: 0, dy: -1 },
+  { direction: 'down', arrow: '↓', dx: 0, dy: 1 },
+  { direction: 'left', arrow: '←', dx: -1, dy: 0 },
+  { direction: 'right', arrow: '→', dx: 1, dy: 0 },
+] as const;
 
 const ELEMENTS = ['header', 'logo', 'tier', 'statTotal', 'statFive', 'statAvg', 'statWin', 'pools', 'recent'] as const;
 type ElementKey = (typeof ELEMENTS)[number];
@@ -70,6 +81,7 @@ interface Prefs {
   custom: string;
   art: ArtMode;
   artId: string | null;
+  artOffsets: Record<string, ArtOffset>;
   strength: Strength;
   uid: UidMode;
   el: Record<ElementKey, boolean>;
@@ -81,6 +93,7 @@ const DEFAULT_PREFS: Prefs = {
   custom: '#1f3a5f',
   art: 'character',
   artId: null,
+  artOffsets: {},
   strength: 'medium',
   uid: 'masked',
   el: { header: true, logo: true, tier: true, statTotal: true, statFive: true, statAvg: true, statWin: true, pools: true, recent: true },
@@ -314,10 +327,18 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
   const [logo, setLogo] = useState<HTMLImageElement>();
   const [art, setArt] = useState<{ id: string; img: HTMLImageElement }>();
   const [artLoading, setArtLoading] = useState(false);
-  const [upload, setUpload] = useState<HTMLImageElement>();
+  const [upload, setUpload] = useState<{ img: HTMLImageElement; offset: ArtOffset }>();
   const [icons, setIcons] = useState<Record<string, HTMLImageElement>>({});
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+
+  const artImage = prefs.art === 'upload' ? upload?.img : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
+  const artKey = `${account.game}:${artId}`;
+  const offset = (prefs.art === 'upload' ? upload?.offset : prefs.artOffsets[artKey]) ?? ZERO_OFFSET;
+  const moveArt = (next: ArtOffset) => {
+    if (prefs.art === 'upload' && upload) setUpload({ ...upload, offset: next });
+    else setPrefs({ artOffsets: { ...prefs.artOffsets, [artKey]: next } });
+  };
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -390,7 +411,6 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
     if (el.statAvg) stats.push({ label: t('summary.avgPity'), value: luck.avgPity === null ? '—' : formatNumber(luck.avgPity, 1) });
     if (el.statWin) stats.push({ label: t('summary.winRate'), value: trials ? formatPercent(wins / trials, 0) : '—' });
 
-    const artImage = prefs.art === 'upload' ? upload : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
     const data: ShareCardData = {
       brand: t('app.name'),
       gameName: t(`game.${account.game}`),
@@ -423,11 +443,11 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
         : [],
       watermark: `${config.siteUrl} · ${t('share.footer')}`,
       logo: el.logo ? logo : undefined,
-      art: artImage ? { image: artImage, mode: prefs.art === 'upload' ? 'cover' : 'character', strength: STRENGTH[prefs.strength] } : undefined,
+      art: artImage ? { image: artImage, mode: prefs.art === 'upload' ? 'cover' : 'character', strength: STRENGTH[prefs.strength], offset } : undefined,
       theme,
     };
     drawShareCard(canvasRef.current, data);
-  }, [locale, lang, account, analysis, luck, meta, logo, icons, art, artId, upload, prefs, mvpIds, mvpOptions, recentRecords, theme]);
+  }, [locale, lang, account, analysis, luck, meta, logo, icons, artImage, offset, prefs, mvpIds, mvpOptions, recentRecords, theme]);
 
   // Press Tilt on the preview: lean toward the finger, glow gathers under it, spring back.
   const onTilt = (e: PointerEvent) => {
@@ -453,7 +473,7 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
     if (!file) return;
     const img = new Image();
     img.onload = () => {
-      setUpload(img);
+      setUpload({ img, offset: ZERO_OFFSET });
       setPrefs({ art: 'upload' });
     };
     img.src = URL.createObjectURL(file);
@@ -575,6 +595,28 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
                     {t('share.art.replace')}
                   </button>
                 )}
+                <div class="share-row">
+                  <span class="muted small">{t('share.art.position')}</span>
+                  <div class="segmented share-segmented art-position" role="group" aria-label={t('share.art.position')}>
+                    {ART_MOVES.map(({ direction, arrow, dx, dy }) => {
+                      const x = offset.x + dx * ART_STEP;
+                      const y = offset.y + dy * ART_STEP;
+                      const label = t(`share.art.${direction}`);
+                      return (
+                        <button
+                          key={direction}
+                          type="button"
+                          aria-label={label}
+                          title={label}
+                          disabled={!artImage || Math.abs(x) > W / 2 || Math.abs(y) > H / 2}
+                          onClick={() => moveArt({ x, y })}
+                        >
+                          {arrow}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
             {prefs.art === 'character' && <RosterPicker roster={roster} value={artId} onPick={(id) => setPrefs({ artId: id })} />}
