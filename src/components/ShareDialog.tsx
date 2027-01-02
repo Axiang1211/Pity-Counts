@@ -86,7 +86,6 @@ interface Prefs {
   custom: string;
   art: ArtMode;
   artId: string | null;
-  artOffsets: Record<string, ArtOffset>;
   strength: Strength;
   uid: UidMode;
   el: Record<ElementKey, boolean>;
@@ -98,7 +97,6 @@ const DEFAULT_PREFS: Prefs = {
   custom: '#1f3a5f',
   art: 'character',
   artId: null,
-  artOffsets: {},
   strength: 'medium',
   uid: 'masked',
   el: { header: true, logo: true, tier: true, statTotal: true, statFive: true, statAvg: true, statWin: true, pools: true, recent: true },
@@ -107,7 +105,14 @@ const DEFAULT_PREFS: Prefs = {
 function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<Prefs> | null;
-    if (saved) return { ...DEFAULT_PREFS, ...saved, el: { ...DEFAULT_PREFS.el, ...saved.el } };
+    if (saved) {
+      const prefs = { ...DEFAULT_PREFS, ...saved, el: { ...DEFAULT_PREFS.el, ...saved.el } };
+      if ('artOffsets' in prefs) {
+        delete prefs.artOffsets;
+        savePrefs(prefs);
+      }
+      return prefs;
+    }
   } catch {
     /* private mode / blocked storage: defaults */
   }
@@ -354,7 +359,8 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
   const [logo, setLogo] = useState<HTMLImageElement>();
   const [art, setArt] = useState<{ id: string; img: HTMLImageElement }>();
   const [artLoading, setArtLoading] = useState(false);
-  const [upload, setUpload] = useState<{ img: HTMLImageElement; offset: ArtOffset }>();
+  const [upload, setUpload] = useState<HTMLImageElement>();
+  const [offset, setOffset] = useState(ZERO_OFFSET);
   const [icons, setIcons] = useState<Record<string, HTMLImageElement>>({});
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -383,13 +389,10 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
     items[next]?.focus({ preventScroll: true });
   };
 
-  const artImage = prefs.art === 'upload' ? upload?.img : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
-  const artKey = `${account.game}:${artId}`;
-  const offset = (prefs.art === 'upload' ? upload?.offset : prefs.artOffsets[artKey]) ?? ZERO_OFFSET;
-  const moveArt = (next: ArtOffset) => {
-    if (prefs.art === 'upload' && upload) setUpload({ ...upload, offset: next });
-    else setPrefs({ artOffsets: { ...prefs.artOffsets, [artKey]: next } });
-  };
+  const artImage = prefs.art === 'upload' ? upload : prefs.art === 'character' && art?.id === artId ? art.img : undefined;
+  useLayoutEffect(() => {
+    setOffset(ZERO_OFFSET);
+  }, [artImage]);
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -524,7 +527,7 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
     if (!file) return;
     const img = new Image();
     img.onload = () => {
-      setUpload({ img, offset: ZERO_OFFSET });
+      setUpload(img);
       setPrefs({ art: 'upload' });
     };
     img.src = URL.createObjectURL(file);
@@ -672,7 +675,7 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
                           aria-label={label}
                           title={label}
                           disabled={!artImage || Math.abs(x) > W / 2 || Math.abs(y) > H / 2}
-                          onClick={() => moveArt({ x, y })}
+                          onClick={() => setOffset({ x, y })}
                         >
                           {arrow}
                         </button>
