@@ -2040,6 +2040,7 @@ details summary {
   border-radius: 18px;
   padding: 14px 16px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -2154,6 +2155,7 @@ details summary {
 /* Character roster: Grouped Select (三.3) — rarity headings only organise, a tap picks. */
 .roster {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .roster-tools {
