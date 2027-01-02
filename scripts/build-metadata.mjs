@@ -172,7 +172,9 @@ async function attachIcons(game, items) {
   for (const [id, item] of Object.entries(items)) {
     const make = ICON_FILE[game][item.t];
     const name = item.n.en;
-    if (!make || !name || name === '{NICKNAME}' || item.i) continue;
+    // Character files can move or be replaced. Refresh their URLs on each sync,
+    // keeping the last known URL if neither lookup succeeds.
+    if (!make || !name || name === '{NICKNAME}' || (item.i && item.t !== 'character')) continue;
     const title = make(cleanWikiName(name));
     wanted.set(title, [...(wanted.get(title) ?? []), id]);
   }
@@ -182,7 +184,7 @@ async function attachIcons(game, items) {
     for (const [title, url] of found) for (const id of wanted.get(title) ?? []) items[id].i = url;
 
     // Second pass: resolve article redirects for any still-missing items (e.g. ZZZ short agent names).
-    const missingIds = Object.keys(items).filter((id) => !items[id].i && items[id].n.en && items[id].n.en !== '{NICKNAME}');
+    const missingIds = [...wanted].flatMap(([title, ids]) => (found.has(title) ? [] : ids));
     if (missingIds.length) {
       const redirects = await resolveRedirects(game, missingIds.map((id) => cleanWikiName(items[id].n.en)));
       const retryWanted = new Map();

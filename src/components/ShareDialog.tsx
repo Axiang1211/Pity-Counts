@@ -22,6 +22,7 @@ import {
   type ShareTheme,
 } from '../core/share';
 import type { Account, GachaRecord } from '../core/types';
+import { iconSources, isPlaceholderIcon } from '../core/wikiIcon';
 import { formatNumber, formatPercent, metaLang, t, useLocale } from '../i18n';
 import { toast } from '../state/store';
 import { ItemIcon } from './ItemIcon';
@@ -40,9 +41,13 @@ function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** Larger Fandom thumbnail for crisp canvas avatars. */
-function hiResIconUrl(url: string): string {
-  return url.replace(/\/scale-to-width-down\/\d+/, '/scale-to-width-down/256');
+async function loadAvatar(url: string): Promise<HTMLImageElement | undefined> {
+  const large = url.replace(/\/scale-to-width-down\/\d+/, '/scale-to-width-down/256');
+  for (const src of new Set([large, ...iconSources(url)])) {
+    const img = await loadImage(src);
+    if (img && !isPlaceholderIcon(img)) return img;
+  }
+  return undefined;
 }
 
 /** Fandom sends CORS headers but rejects requests that carry a Referer. */
@@ -180,6 +185,30 @@ function useMvpOptions(analysis: AccountAnalysis, meta: MetadataIndex, lang: Ret
 
 // ---------------------------------------------------------------------------------------------
 
+function RosterAvatar({ entry }: { entry: RosterEntry }) {
+  const [attempt, setAttempt] = useState(0);
+  const src = iconSources(entry.icon, entry.art)[attempt];
+  if (!src) return <span class="roster-fallback">{entry.name.slice(0, 1)}</span>;
+  const retry = () => setAttempt(attempt + 1);
+  return (
+    <img
+      key={src}
+      referrerpolicy="no-referrer"
+      crossOrigin="anonymous"
+      src={src}
+      width="44"
+      height="44"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={retry}
+      onLoad={(e) => {
+        if (isPlaceholderIcon(e.currentTarget)) retry();
+      }}
+    />
+  );
+}
+
 /** Background character picker: the game's whole roster, grouped by rarity, searchable. */
 function RosterPicker({ roster, value, onPick }: { roster: RosterEntry[]; value: string | null; onPick: (id: string) => void }) {
   const [query, setQuery] = useState('');
@@ -214,11 +243,7 @@ function RosterPicker({ roster, value, onPick }: { roster: RosterEntry[]; value:
                   title={r.name}
                   onClick={() => onPick(r.id)}
                 >
-                  {r.icon ? (
-                    <img referrerpolicy="no-referrer" src={r.icon} width="44" height="44" alt="" loading="lazy" decoding="async" />
-                  ) : (
-                    <span class="roster-fallback">{r.name.slice(0, 1)}</span>
-                  )}
+                  <RosterAvatar key={r.icon} entry={r} />
                   <span class="roster-name">{r.name}</span>
                 </button>
               ))}
@@ -403,7 +428,7 @@ export function ShareDialog(props: { account: Account; analysis: AccountAnalysis
     const urls = [...new Set(wanted.map((r) => meta.iconUrl(r.itemId, r.name)).filter((u): u is string => !!u))].filter((u) => !icons[u]);
     if (!urls.length) return;
     let cancelled = false;
-    void Promise.all(urls.map(async (u) => [u, (await loadImage(hiResIconUrl(u))) ?? (await loadImage(u))] as const)).then((pairs) => {
+    void Promise.all(urls.map(async (u) => [u, await loadAvatar(u)] as const)).then((pairs) => {
       if (cancelled) return;
       const got = Object.fromEntries(pairs.filter((p): p is readonly [string, HTMLImageElement] => !!p[1]));
       if (Object.keys(got).length) setIcons((prev) => ({ ...prev, ...got }));
